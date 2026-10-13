@@ -63,7 +63,7 @@ describe('POST /api/upload — happy path', () => {
     expect(fs.mkdir).toHaveBeenCalledTimes(1);
     expect(fs.writeFile).toHaveBeenCalledTimes(1);
     const [savePath] = vi.mocked(fs.writeFile).mock.calls[0];
-    expect(String(savePath)).toMatch(/public\/uploads\/image\//);
+    expect(String(savePath).replace(/\\/g, '/')).toMatch(/public\/uploads\/image\//);
   });
 
   it('200 + video url for a valid MP4, saves under /uploads/video/', async () => {
@@ -75,7 +75,7 @@ describe('POST /api/upload — happy path', () => {
 
     const fs = await import('fs/promises');
     const [savePath] = vi.mocked(fs.writeFile).mock.calls[0];
-    expect(String(savePath)).toMatch(/public\/uploads\/video\//);
+    expect(String(savePath).replace(/\\/g, '/')).toMatch(/public\/uploads\/video\//);
   });
 
   it('200 + audio url for a valid MP3 (ID3 tagged)', async () => {
@@ -144,7 +144,7 @@ describe('POST /api/upload — security', () => {
     // The actual save path must remain inside public/uploads/image/.
     const fs = await import('fs/promises');
     const [savePath] = vi.mocked(fs.writeFile).mock.calls[0];
-    expect(String(savePath)).toMatch(/\/public\/uploads\/image\/[^/]+\.png$/);
+    expect(String(savePath).replace(/\\/g, '/')).toMatch(/\/public\/uploads\/image\/[^/]+\.png$/);
   });
 
   it('caps the sanitized filename stem to 100 characters', async () => {
