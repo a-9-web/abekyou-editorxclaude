@@ -265,6 +265,12 @@ export default function HomePage() {
             </div>
           </section>
 
+          <div className="relative z-20 mb-12 text-center">
+            <a href="/studio" className="inline-flex items-center gap-3 rounded-2xl bg-indigo-600 px-8 py-5 font-bold text-lg text-white shadow-xl hover:bg-indigo-500">
+              Open AI Production Studio →
+            </a>
+            <p className="mt-3 text-sm text-gray-400">Script → AI Director → scenes → narration → preview → MP4</p>
+          </div>
           {/* --- Upload section --- */}
           <section
             className={`relative mb-24 transition-all duration-1000 delay-200 ${mounted ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-10'}`}
