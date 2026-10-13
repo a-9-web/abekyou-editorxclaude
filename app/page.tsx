@@ -7,6 +7,7 @@ import { useAppStore } from '@/lib/store';
 import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import type { VideoClip } from '@/src/types';
 import { uploadFile as uploadFileRequest } from '@/lib/utils/uploadFile';
+import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
 
 const DEFAULT_CLIP_DURATION = 3;
 // Repository URL for GitHub CTAs. Set NEXT_PUBLIC_GITHUB_URL in .env.local.
@@ -105,18 +106,17 @@ export default function HomePage() {
   const handleMedia = useCallback(
     async (files: FileList | File[] | null) => {
       if (uploading || !files) return;
-      const list = Array.from(files).filter(
-        (f) => f.type.startsWith('image/') || f.type.startsWith('video/'),
-      );
+      const list = Array.from(files);
       if (list.length === 0) return;
 
       setUploading(true);
       setErrorMessage(null);
       try {
+        const expanded = await expandVisualFiles(list, setUploadProgress);
         const uploaded: string[] = [];
-        for (let i = 0; i < list.length; i++) {
-          setUploadProgress(t('uploadingN', { current: i + 1, total: list.length }));
-          uploaded.push(await uploadFile(list[i]));
+        for (let i = 0; i < expanded.length; i++) {
+          setUploadProgress(t('uploadingN', { current: i + 1, total: expanded.length }));
+          uploaded.push(await uploadFile(expanded[i]));
         }
 
         const clips: VideoClip[] = uploaded.map((imageUrl, index) => ({
@@ -304,11 +304,11 @@ export default function HomePage() {
                         {t('uploadImages')}
                       </div>
                       <div className="mt-1.5 text-xs text-gray-500">{t('uploadHeroHint')}</div>
-                      <div className="mt-2 text-[11px] text-gray-600">{t('uploadImagesHint')}</div>
+                      <div className="mt-2 text-[11px] text-gray-600">{t('uploadImagesHint')} · PDF (Gamma, ChatGPT, Gemini), PNG, JPG, WebP</div>
                       <input
                         ref={imageInputRef}
                         type="file"
-                        accept="image/*,video/mp4,video/quicktime,video/webm"
+                        accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif,video/mp4,video/quicktime,video/webm"
                         multiple
                         className="hidden"
                         onChange={(e) => handleMedia(e.target.files)}
