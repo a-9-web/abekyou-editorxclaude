@@ -291,6 +291,10 @@ export default function StudioPage() {
           </Section>
 
           <Section number="3" title="Import the visuals" description="Gamma PDFs, ChatGPT/Gemini PDFs, or separate PNG/JPG/WebP images. PDF pages render locally and become ordered scenes.">
+            <div className="mb-4 flex flex-wrap items-center gap-3">
+              <button disabled={!scenes.length} onClick={async () => { try { await navigator.clipboard.writeText(scenes.map((scene, i) => String(i + 1) + ". " + scene.visualPrompt).join("\n\n")); setStatus("Scene illustration prompts copied. Generate the images in ChatGPT or Gemini, then import them below."); } catch { setError("Unable to copy visual prompts; see the editable prompt for each scene in the scene panel."); } }} className="rounded-xl border border-indigo-400/50 px-4 py-2.5 text-sm text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-40">Copy all illustration prompts</button>
+              <span className="text-xs text-slate-400">Use the scene prompts for consistent AI artwork.</span>
+            </div>
             <label className="block cursor-pointer rounded-xl border-2 border-dashed border-indigo-500/30 bg-indigo-500/5 p-6 text-center hover:bg-indigo-500/10">
               <span className="font-semibold text-indigo-200">Choose PDFs or images (multiple supported)</span>
               <input disabled={busy} type="file" multiple accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={e => { void addVisuals(e.target.files); e.currentTarget.value = ''; }} />
@@ -352,7 +356,7 @@ export default function StudioPage() {
                         {visualUrl ? <img src={visualUrl} alt={scene.title} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-xs text-slate-500">No visual</div>}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold text-indigo-300">SCENE {index + 1} · {scene.duration.toFixed(1)}s · {scene.effect}</p>
+                        <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-semibold text-indigo-300">SCENE {index + 1} · {scene.duration.toFixed(1)}s · {scene.effect}</p><div className="flex gap-1"><button disabled={index === 0 || busy} aria-label={"Move scene " + (index + 1) + " earlier"} onClick={() => { setApproved(false); setScenes(previous => { const next = [...previous]; [next[index-1], next[index]] = [next[index], next[index-1]]; return next; }); }} className="rounded bg-white/10 px-2 text-xs disabled:opacity-25">↑</button><button disabled={index === scenes.length - 1 || busy} aria-label={"Move scene " + (index + 1) + " later"} onClick={() => { setApproved(false); setScenes(previous => { const next = [...previous]; [next[index+1], next[index]] = [next[index], next[index+1]]; return next; }); }} className="rounded bg-white/10 px-2 text-xs disabled:opacity-25">↓</button></div></div>
                         <p className="truncate font-medium">{scene.title}</p>
                         <p className="mt-1 line-clamp-2 text-xs text-slate-400">{scene.narration}</p>
                         <div className="mt-2 flex items-center gap-2">
