@@ -1,0 +1,69 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdir, stat, unlink } from 'node:fs/promises';
+import path from 'node:path';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+const run = promisify(execFile);
+const VOICES = new Set([
+  'en-US-AriaNeural', 'en-US-GuyNeural', 'en-US-JennyNeural',
+  'en-US-ChristopherNeural', 'en-GB-SoniaNeural', 'en-GB-RyanNeural',
+]);
+let generating = false;
+
+/**
+ * Local-server Edge TTS integration. Does not call an LLM or any paid API.
+ * Requires Python with 'edge-tts' installed; its online speech service still
+ * needs Internet, and its availability is not guaranteed.
+ */
+export async function POST(request: NextRequest) {
+  // Avoid exposing a publicly reachable unrestricted online TTS relay.
+  const hostname = request.nextUrl.hostname.toLowerCase();
+  if (!['localhost', '127.0.0.1', '::1'].includes(hostname)) {
+    return NextResponse.json({ error: 'Voice generation is available on localhost only.' }, { status: 403 });
+  }
+  if (generating) return NextResponse.json({ error: 'Narration is already being generated. Try again in a moment.' }, { status: 429 });
+
+  let body: unknown;
+  try { body = await request.json(); }
+  catch { return NextResponse.json({ error: 'Invalid JSON.' }, { status: 400 }); }
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) {
+    return NextResponse.json({ error: 'Expected an object.' }, { status: 400 });
+  }
+  const input = body as Record<string, unknown>;
+  const text = typeof input.text === 'string' ? input.text.trim() : '';
+  const voice = typeof input.voice === 'string' ? input.voice : 'en-US-AriaNeural';
+  if (!text || text.length > 3500) {
+    return NextResponse.json({ error: 'Narration must contain 1–3500 characters.' }, { status: 400 });
+  }
+  if (!VOICES.has(voice)) return NextResponse.json({ error: 'Unsupported voice.' }, { status: 400 });
+
+  generating = true;
+  const filename = 'studio-' + randomUUID() + '.mp3';
+  const outputDir = path.join(process.cwd(), 'public', 'uploads', 'audio');
+  const outputPath = path.join(outputDir, filename);
+  try {
+    await mkdir(outputDir, { recursive: true });
+    // Each argument is passed directly to Python, never to a shell.
+    const python = process.env.EDGE_TTS_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+    await run(python, ['-m', 'edge_tts', '--voice', voice, '--text', text, '--write-media', outputPath], {
+      timeout: 90000, maxBuffer: 128 * 1024, windowsHide: true,
+    });
+    const result = await stat(outputPath);
+    if (result.size < 100) throw new Error('TTS did not create a usable audio file.');
+    return NextResponse.json({ url: '/uploads/audio/' + filename, size: result.size });
+  } catch (error) {
+    await unlink(outputPath).catch(() => {});
+    const message = error instanceof Error ? error.message : String(error);
+    const hint = /No module named edge_tts|ENOENT|not found/i.test(message)
+      ? 'Install Python and run: python -m pip install edge-tts'
+      : 'Edge TTS failed. Check Internet access, try again, or upload narration audio manually.';
+    return NextResponse.json({ error: hint }, { status: 503 });
+  } finally {
+    generating = false;
+  }
+}
