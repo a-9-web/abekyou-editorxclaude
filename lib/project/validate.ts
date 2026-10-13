@@ -172,6 +172,12 @@ export function validateProject(input: unknown): ValidationResult {
       if (clip.imageUrl !== null && clip.imageUrl !== undefined && typeof clip.imageUrl !== 'string') {
         err(at('imageUrl'), 'imageUrl must be a string or null');
       }
+      if (clip.sfxUrl !== undefined && typeof clip.sfxUrl !== 'string') {
+        err(at('sfxUrl'), 'sfxUrl must be a string');
+      }
+      if (clip.sfxVolume !== undefined && (!isFiniteNumber(clip.sfxVolume) || clip.sfxVolume < 0 || clip.sfxVolume > 1)) {
+        err(at('sfxVolume'), 'sfxVolume must be between 0 and 1');
+      }
       if (clip.audioUrl !== undefined && typeof clip.audioUrl !== 'string') {
         err(at('audioUrl'), 'audioUrl must be a string (empty string for no narration)');
       }
