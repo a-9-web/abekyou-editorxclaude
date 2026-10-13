@@ -1,0 +1,58 @@
+# Automation Studio: Windows test guide
+
+## What this branch implements
+- New /studio script-first production dashboard.
+- Copy AI Director prompt into ChatGPT Plus or Gemini, import its JSON reply (no paid LLM API).
+- Draft scenes locally if you want to skip the AI Director.
+- Gamma / ChatGPT / Gemini PDF pages and individual image uploads in order.
+- Match images to scenes by index or manually adjust each scene.
+- Voice for each scene using optional edge-tts running on your Windows machine (requires Internet; sends narration text to the Edge speech service), or upload audio.
+- Recompute each scene length using the measured voice-file duration and the existing 1.2x narration playback rate.
+- Six-word timed captions; timing is estimated evenly within each scene, not forced speech recognition alignment.
+- Apply camera motion / transitions and match uploaded sound effects by cue name.
+- Background music at a reduced level while voice is speaking.
+- Remotion preview; require explicit approval before 1080p export.
+- Advanced edit mode remains available.
+
+## Install and test (Windows PowerShell)
+    git fetch origin
+    git switch --track origin/feat/automation-studio
+    npm install
+    npm run build
+    npm run test
+    npm run dev
+
+Open http://localhost:3000/studio.
+
+To enable local TTS, separately run:
+    python -m pip install --upgrade edge-tts
+    python -m edge_tts --voice en-US-GuyNeural --text "Test voice." --write-media test-voice.mp3
+
+If Python is not on PATH, configure EDGE_TTS_PYTHON in .env.local to the absolute path of your Python executable and restart the dev server. Edge TTS is an unofficial online service that may become unavailable. The option to upload existing MP3/WAV narration works without Edge TTS.
+
+## Walkthrough
+1. Paste a short script in the first panel; create local draft scenes.
+2. Use "Copy AI Director prompt" and paste in ChatGPT Plus or Gemini. Ask for raw JSON. Paste the returned JSON into the app.
+3. Upload a Gamma PDF (or other PDF) and/or PNGs. Check ordering.
+4. Generate narration (or upload one narration audio file for each scene). Check that scene durations update.
+5. Optionally upload BGM and named SFX files, such as whoosh.wav.
+6. Inspect the storyboard, change any assignment/effect/transition.
+7. Preview video and listen. Tick explicit approval before exporting.
+8. Click Export MP4; check your Windows Downloads folder.
+
+## Expected limitations
+- ChatGPT Plus/Gemini subscriptions do NOT give this local app automatic API access. Transferring JSON and generated images is manual.
+- Flat PDF pages are images; animated camera movements are supported, not puppet-style limb animation.
+- Automatic subtitles are estimated by evenly distributing words within each scene; not precise word-level speech alignment.
+- No unlicensed automatic music/SFX harvesting and no built-in cloud image-generation integration.
+- Only localhost can access Edge TTS endpoint; it requires Internet.
+- Files stored in public/uploads are temporary and subject to existing retention cleanup. A saved studio draft may point to files cleaned up after a long idle period.
+- Sound effects begin at scene start; more advanced per-beat cues and fades are future work.
+- Existing render limits, upload safety checks and MIT attribution remain in effect.
+
+## Troubleshooting
+- PDF import error: install dependencies with npm install on the parent feature branch if package lock is out of sync; inspect browser console.
+- Voice error "No module named edge_tts": install module using the same Python configured for the dev server.
+- Blank preview: ensure each scene has a matched uploaded asset, check that the server is still running, and refresh.
+- MP4 fails: run npm run build, check terminal, then retry. First Remotion render may download Chromium.
+- Do NOT merge if npm build or tests fail. Send the complete error log.
