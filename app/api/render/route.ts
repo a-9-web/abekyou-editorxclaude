@@ -208,6 +208,7 @@ export async function POST(request: NextRequest) {
     ...clip,
     imageUrl: resolveOrReject(clip.imageUrl),
     audioUrl: resolveOrReject(clip.audioUrl) || '',
+    sfxUrl: resolveOrReject(clip.sfxUrl) || '',
   }));
   const resolvedBgmUrl = resolveOrReject(bgmUrl);
 
