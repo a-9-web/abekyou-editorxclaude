@@ -1,0 +1,420 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Player } from '@remotion/player';
+import { ProductVideo } from '@/src/ProductVideo';
+import { computeTotalFrames } from '@/src/timeline';
+import { useAppStore } from '@/lib/store';
+import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
+import { uploadFile } from '@/lib/utils/uploadFile';
+import {
+  directorPrompt, draftFromScript, durationForNarrationFile, parseDirectorPlan,
+  sceneToClips, scenesToSubtitles,
+  type StudioAsset, type StudioScene, type SceneEffect, type SceneTransition,
+} from '@/lib/studio/plan';
+
+const VOICES = [
+  ['en-US-GuyNeural', 'Guy · US male'],
+  ['en-US-AriaNeural', 'Aria · US female'],
+  ['en-US-ChristopherNeural', 'Christopher · US male'],
+  ['en-US-JennyNeural', 'Jenny · US female'],
+  ['en-GB-RyanNeural', 'Ryan · UK male'],
+  ['en-GB-SoniaNeural', 'Sonia · UK female'],
+];
+const MOTIONS: SceneEffect[] = ['kenBurns', 'zoom', 'pan', 'zoomOut', 'pulse', 'none'];
+const TRANSITIONS: SceneTransition[] = ['none', 'fade', 'crossfade', 'slideLeft', 'slideRight', 'zoomIn', 'zoomOut'];
+const STORAGE_KEY = 'abekyo.studio.draft.v1';
+
+function mediaDuration(url: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const audio = new Audio();
+    const timeout = window.setTimeout(() => { audio.src = ''; reject(new Error('Audio metadata timed out.')); }, 15000);
+    audio.onloadedmetadata = () => {
+      window.clearTimeout(timeout);
+      const seconds = audio.duration;
+      audio.src = '';
+      Number.isFinite(seconds) && seconds > 0 ? resolve(seconds) : reject(new Error('Invalid audio duration.'));
+    };
+    audio.onerror = () => { window.clearTimeout(timeout); reject(new Error('Could not read the audio file.')); };
+    audio.preload = 'metadata';
+    audio.src = url;
+  });
+}
+function soundKey(name: string) { return name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function Section({ number, title, description, children }: { number: string; title: string; description: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-white/10 bg-[#161923] p-5 md:p-7">
+      <div className="mb-5 flex items-start gap-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/20 font-semibold text-indigo-300">{number}</div>
+        <div><h2 className="text-xl font-semibold text-white">{title}</h2><p className="mt-1 text-sm text-slate-400">{description}</p></div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export default function StudioPage() {
+  const router = useRouter();
+  const store = useAppStore();
+  const [title, setTitle] = useState('My YouTube Story');
+  const [script, setScript] = useState('');
+  const [scenes, setScenes] = useState<StudioScene[]>([]);
+  const [assets, setAssets] = useState<StudioAsset[]>([]);
+  const [sfxLibrary, setSfxLibrary] = useState<StudioAsset[]>([]);
+  const [bgmUrl, setBgmUrl] = useState('');
+  const [bgmVolume, setBgmVolume] = useState(0.22);
+  const [voice, setVoice] = useState('en-US-GuyNeural');
+  const [directorJson, setDirectorJson] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const [approved, setApproved] = useState(false);
+  const [showSceneDetails, setShowSceneDetails] = useState(false);
+
+  // Store the storyboard, not any file contents; uploaded files live on localhost.
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (!saved) return;
+      const data = JSON.parse(saved) as Record<string, unknown>;
+      if (typeof data.title === 'string') setTitle(data.title);
+      if (typeof data.script === 'string') setScript(data.script);
+      if (Array.isArray(data.scenes)) setScenes(data.scenes as StudioScene[]);
+      if (Array.isArray(data.assets)) setAssets(data.assets as StudioAsset[]);
+      if (Array.isArray(data.sfxLibrary)) setSfxLibrary(data.sfxLibrary as StudioAsset[]);
+      if (typeof data.bgmUrl === 'string') setBgmUrl(data.bgmUrl);
+    } catch { /* malformed storage should never crash the production flow */ }
+  }, []);
+  useEffect(() => {
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, script, scenes, assets, sfxLibrary, bgmUrl })); }
+    catch { /* quota/private browsing: the in-memory project still works */ }
+  }, [title, script, scenes, assets, sfxLibrary, bgmUrl]);
+
+  const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
+    setApproved(false);
+    setScenes(previous => previous.map((item, i) => i === index ? { ...item, ...change } : item));
+  }, []);
+  const preparedScenes = useMemo(() => scenes.map(scene => {
+    if (scene.sfxUrl || !scene.sfx) return scene;
+    const key = soundKey(scene.sfx);
+    const found = sfxLibrary.find(asset => soundKey(asset.name) === key || soundKey(asset.name).includes(key));
+    return found ? { ...scene, sfxUrl: found.url } : scene;
+  }), [scenes, sfxLibrary]);
+  const clips = useMemo(() => sceneToClips(preparedScenes, assets), [preparedScenes, assets]);
+  const subtitles = useMemo(() => scenesToSubtitles(preparedScenes), [preparedScenes]);
+  const frames = Math.max(30, computeTotalFrames(clips));
+  const unmatched = clips.filter(c => !c.imageUrl).length;
+  const unvoiced = clips.filter(c => !c.audioUrl).length;
+  const missingSfx = preparedScenes.filter(s => s.sfx && !s.sfxUrl).length;
+  const seconds = clips.reduce((sum, clip) => sum + clip.duration, 0);
+  const prompt = useMemo(() => directorPrompt(title, script, assets.length), [title, script, assets.length]);
+
+  const createDraft = () => {
+    try {
+      const plan = draftFromScript(title, script);
+      setScenes(plan.scenes); setApproved(false); setError(''); setStatus('Draft prepared. For more expressive direction, copy the prompt into ChatGPT or Gemini.');
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+  const importDirectorPlan = () => {
+    try {
+      const plan = parseDirectorPlan(directorJson);
+      if (scenes.some(s => s.audioUrl)) {
+        if (!window.confirm('Importing an AI scene plan replaces the current scene narration and its voice files. Continue?')) return;
+      }
+      setTitle(plan.title); setScenes(plan.scenes); setApproved(false); setError('');
+      setStatus('AI Director plan imported: ' + plan.scenes.length + ' scenes. Add visuals and generate narration.');
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
+  const addVisuals = async (incoming: FileList | null) => {
+    if (!incoming?.length || busy) return;
+    setBusy(true); setApproved(false); setError('');
+    try {
+      const expanded = await expandVisualFiles(Array.from(incoming), setStatus);
+      const next: StudioAsset[] = [];
+      for (let i = 0; i < expanded.length; i++) {
+        setStatus('Uploading visual ' + (i + 1) + ' of ' + expanded.length + '…');
+        const result = await uploadFile(expanded[i]);
+        next.push({ name: expanded[i].name, url: result.url });
+      }
+      setAssets(prev => [...prev, ...next]);
+      setStatus('Imported ' + next.length + ' visual(s). PDF pages stay in their original order.');
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+  const addSounds = async (incoming: FileList | null, kind: 'bgm' | 'sfx') => {
+    if (!incoming?.length || busy) return;
+    setBusy(true); setApproved(false); setError('');
+    try {
+      const next: StudioAsset[] = [];
+      for (const file of Array.from(incoming)) {
+        const result = await uploadFile(file);
+        next.push({ name: file.name, url: result.url });
+      }
+      if (kind === 'bgm') setBgmUrl(next[0]?.url || '');
+      else setSfxLibrary(prev => [...prev, ...next]);
+      setStatus('Audio imported.');
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+  const addNarration = async (index: number, file: File | undefined) => {
+    if (!file || busy) return;
+    setBusy(true); setApproved(false); setError('');
+    try {
+      const { url } = await uploadFile(file);
+      const measured = await mediaDuration(url);
+      setScene(index, { audioUrl: url, duration: durationForNarrationFile(measured) });
+      setStatus('Narration imported and scene ' + (index + 1) + ' synchronized.');
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
+  const generateVoices = async () => {
+    if (!scenes.length || busy) return;
+    setBusy(true); setApproved(false); setError('');
+    try {
+      // Sequential jobs avoid overwhelming Edge TTS and the laptop.
+      const resultScenes = [...scenes];
+      for (let i = 0; i < resultScenes.length; i++) {
+        setStatus('Generating narration ' + (i + 1) + '/' + resultScenes.length + '…');
+        const res = await fetch('/api/studio/voice', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: resultScenes[i].narration, voice }),
+        });
+        const body = await res.json();
+        if (!res.ok || !body.url) throw new Error('Scene ' + (i + 1) + ': ' + (body.error || 'Voice generation failed'));
+        const length = await mediaDuration(body.url);
+        resultScenes[i] = { ...resultScenes[i], audioUrl: body.url, duration: durationForNarrationFile(length) };
+        setScenes([...resultScenes]);
+      }
+      setStatus('Narration generated. Scene lengths synchronized to audio metadata.');
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
+  const prepareEditor = () => {
+    store.setClips(clips);
+    store.setStudioSubtitles(subtitles);
+    store.setProductData({ name: title, description: script.slice(0, 1000), images: assets.map(a => a.url), reviews: [] });
+    store.setBgmUrl(bgmUrl || null); store.setBgmVolume(bgmVolume);
+    store.setAudioEnabled(true); store.setVideoAspectRatio('16:9'); store.setVideoResolution('1080p');
+    router.push('/video-edit');
+  };
+
+  const exportVideo = async () => {
+    if (busy || !approved || !clips.length || unmatched || unvoiced) return;
+    setBusy(true); setError(''); setStatus('Preparing 1080p MP4 render…');
+    try {
+      const res = await fetch('/api/render', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clips, subtitles, bgmUrl: bgmUrl || null, bgmVolume,
+          bgmStartTime: 0, bgmEndTime: null, resolution: '1080p',
+          aspectRatio: '16:9', productName: title, audioEnabled: true,
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'Render HTTP ' + res.status);
+      }
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error('Browser cannot read render stream.');
+      const decoder = new TextDecoder();
+      let buffer = '', output = '', filename = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          let evt: Record<string, unknown>;
+          try { evt = JSON.parse(line); } catch { continue; }
+          if (evt.type === 'progress') setStatus('Rendering: ' + (evt.message || evt.phase || '') + ' · ' + (evt.progress || 0) + '%');
+          if (evt.type === 'error') throw new Error(String(evt.error || 'Render failed'));
+          if (evt.type === 'done') {
+            output = typeof evt.videoUrl === 'string' ? evt.videoUrl : '';
+            filename = typeof evt.filename === 'string' ? evt.filename : 'studio-video.mp4';
+          }
+        }
+      }
+      if (!output) throw new Error('Render completed without MP4 output.');
+      const link = document.createElement('a');
+      link.href = output; link.download = filename;
+      document.body.appendChild(link); link.click(); link.remove();
+      setStatus('MP4 exported. Check Downloads.');
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { setBusy(false); }
+  };
+
+  const sceneSelect = (i: number) => assets.findIndex(a => a.url === (scenes[i].imageUrl || assets[scenes[i].visualIndex ?? -1]?.url));
+
+  return (
+    <main className="min-h-screen bg-[#0b0d14] pb-24 text-slate-100">
+      <div className="mx-auto max-w-6xl px-4 py-9 md:px-8">
+        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-indigo-400">Production Studio · no paid AI API</p>
+            <h1 className="text-3xl font-bold md:text-4xl">Script → Finished video</h1>
+            <p className="mt-2 max-w-2xl text-sm text-slate-400">
+              ChatGPT Plus or Gemini directs the scenes through JSON. Your Windows PC assembles audio, visuals, motion, captions and the final MP4.
+            </p>
+          </div>
+          <a href="/" className="rounded-xl border border-white/15 px-4 py-2 text-sm hover:bg-white/10">Classic uploader</a>
+        </div>
+        {error && <div role="alert" className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}<button onClick={() => setError('')} className="ml-4 underline">Dismiss</button></div>}
+        {status && <div aria-live="polite" className="mb-5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-sm text-indigo-200">{busy ? 'Working · ' : ''}{status}</div>}
+
+        <div className="space-y-6">
+          <Section number="1" title="Start with your script" description="This is your source of truth. Scene generation does not need a paid model API.">
+            <label className="mb-2 block text-sm text-slate-300">Project title</label>
+            <input value={title} onChange={e => { setTitle(e.target.value); setApproved(false); }} maxLength={150} className="mb-4 w-full rounded-xl border border-white/15 bg-black/30 p-3 text-white" />
+            <label className="mb-2 block text-sm text-slate-300">Full narration script</label>
+            <textarea value={script} onChange={e => { setScript(e.target.value); setApproved(false); }} rows={9} maxLength={50000} placeholder="Paste the whole YouTube video script here…" className="w-full rounded-xl border border-white/15 bg-black/30 p-4 leading-relaxed text-white" />
+            <div className="mt-3 flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-500">{script.trim().split(/\s+/).filter(Boolean).length} words</span>
+              <button disabled={!script.trim() || busy} onClick={createDraft} className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold hover:bg-indigo-500 disabled:opacity-40">Create automatic draft scenes</button>
+            </div>
+          </Section>
+
+          <Section number="2" title="AI Director: ChatGPT Plus or Gemini" description="Copy a prepared director prompt, paste into your ChatGPT/Gemini chat, and import its JSON response. No API key or extra subscription.">
+            <div className="mb-4 flex flex-wrap gap-3">
+              <button disabled={!script.trim()} onClick={async () => { try { await navigator.clipboard.writeText(prompt); setStatus('AI Director prompt copied. Paste it into ChatGPT Plus or Gemini.'); } catch { setError('Clipboard unavailable. Copy the prompt from the box below.'); } }} className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold disabled:opacity-40">Copy AI Director prompt</button>
+              <a target="_blank" rel="noopener noreferrer" href="https://chatgpt.com/" className="rounded-xl border border-white/20 px-4 py-3 hover:bg-white/10">Open ChatGPT ↗</a>
+              <a target="_blank" rel="noopener noreferrer" href="https://gemini.google.com/app" className="rounded-xl border border-white/20 px-4 py-3 hover:bg-white/10">Open Gemini ↗</a>
+            </div>
+            <details className="mb-4 text-sm text-slate-400"><summary className="cursor-pointer">Show the director prompt</summary><textarea readOnly value={prompt} rows={6} className="mt-3 w-full rounded-xl border border-white/10 bg-black/20 p-3 text-xs" /></details>
+            <textarea value={directorJson} onChange={e => setDirectorJson(e.target.value)} rows={5} placeholder='Paste the JSON response here: {"title":"...","scenes":[...]}' className="w-full rounded-xl border border-white/15 bg-black/30 p-3 font-mono text-xs text-white" />
+            <button disabled={!directorJson.trim() || busy} onClick={importDirectorPlan} className="mt-3 rounded-xl border border-indigo-400/50 px-5 py-2.5 font-semibold text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-40">Import AI scene plan</button>
+          </Section>
+
+          <Section number="3" title="Import the visuals" description="Gamma PDFs, ChatGPT/Gemini PDFs, or separate PNG/JPG/WebP images. PDF pages render locally and become ordered scenes.">
+            <label className="block cursor-pointer rounded-xl border-2 border-dashed border-indigo-500/30 bg-indigo-500/5 p-6 text-center hover:bg-indigo-500/10">
+              <span className="font-semibold text-indigo-200">Choose PDFs or images (multiple supported)</span>
+              <input disabled={busy} type="file" multiple accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={e => { void addVisuals(e.target.files); e.currentTarget.value = ''; }} />
+            </label>
+            {assets.length > 0 && <div className="mt-4">
+              <p className="mb-3 text-sm text-slate-300">{assets.length} imported visual(s), in upload order</p>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-8">
+                {assets.map((asset, i) => <div key={asset.url + i} className="overflow-hidden rounded-lg border border-white/10 bg-black/30">
+                  <img src={asset.url} alt={asset.name} loading="lazy" className="aspect-video w-full object-cover" />
+                  <p title={asset.name} className="truncate px-2 py-1 text-[10px] text-slate-400">{i + 1}. {asset.name}</p>
+                </div>)}
+              </div>
+            </div>}
+            <p className="mt-3 text-xs text-slate-500">AI image generation still happens in ChatGPT/Gemini or Gamma; save the images/PDF and import them here. This app does not remotely control your ChatGPT account.</p>
+          </Section>
+
+          <Section number="4" title="Narration, music and sound" description="Create voice for every scene with optional Edge TTS, or upload your own recordings. Sound effects are matched by filenames to the AI plan.">
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="flex-1 text-sm text-slate-300">Narrator voice
+                <select value={voice} onChange={e => setVoice(e.target.value)} className="mt-2 block w-full rounded-xl border border-white/15 bg-[#222633] p-3 text-white">
+                  {VOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
+              <button onClick={() => void generateVoices()} disabled={!scenes.length || busy} className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold hover:bg-indigo-500 disabled:opacity-40">Generate all narration</button>
+            </div>
+            <p className="mt-2 text-xs text-slate-500">Edge TTS uses Python and an Internet connection, but does not require a paid API. If unavailable, upload MP3/WAV recordings to individual scenes below.</p>
+            <div className="mt-5 grid gap-5 sm:grid-cols-2">
+              <div>
+                <label className="block text-sm font-semibold">Background music (MP3/WAV)
+                  <input disabled={busy} type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" className="mt-2 block w-full text-xs" onChange={e => { void addSounds(e.target.files, 'bgm'); e.currentTarget.value = ''; }} />
+                </label>
+                {bgmUrl && <div className="mt-2 flex items-center gap-2"><audio src={bgmUrl} controls className="h-9 w-full" /><button className="text-xs text-red-300" onClick={() => setBgmUrl('')}>Remove</button></div>}
+                <label className="mt-3 block text-xs text-slate-300">Music level: {Math.round(bgmVolume * 100)}%
+                  <input type="range" min="0" max="0.6" step="0.02" value={bgmVolume} onChange={e => setBgmVolume(Number(e.target.value))} className="mt-2 block w-full" />
+                </label>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold">Sound-effect library (named files)
+                  <input disabled={busy} type="file" multiple accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" className="mt-2 block w-full text-xs" onChange={e => { void addSounds(e.target.files, 'sfx'); e.currentTarget.value = ''; }} />
+                </label>
+                <p className="mt-2 text-xs text-slate-400">{sfxLibrary.length} sound(s) · Example: an AI cue “whoosh” matches whoosh.mp3. Only licensed sounds you upload are used.</p>
+              </div>
+            </div>
+          </Section>
+
+          <Section number="5" title="Automatic scene assembly" description="AI-selected visuals, motion, captions, scene timings and sound cues. Edit only what you want to change.">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm">
+              <span>{scenes.length} scenes · {seconds.toFixed(1)} seconds · {unmatched} missing visuals · {unvoiced} missing voices{missingSfx > 0 ? ' · ' + missingSfx + ' unmatched SFX cues' : ''}</span>
+              <button onClick={() => setShowSceneDetails(v => !v)} className="rounded-lg border border-white/15 px-4 py-2 hover:bg-white/10">{showSceneDetails ? 'Compact view' : 'Edit scenes'}</button>
+            </div>
+            {!scenes.length ? <div className="rounded-xl border border-white/10 bg-black/20 p-8 text-center text-slate-400">Paste your script and create a draft or import an AI Director plan to assemble scenes.</div> :
+              <div className="max-h-[640px] space-y-3 overflow-y-auto pr-2">
+                {scenes.map((scene, index) => {
+                  const imgIdx = sceneSelect(index);
+                  const visualUrl = scene.imageUrl || assets[scene.visualIndex ?? -1]?.url || '';
+                  return <div key={scene.id} className="rounded-xl border border-white/10 bg-black/20 p-3">
+                    <div className="flex gap-3">
+                      <div className="h-20 w-32 shrink-0 overflow-hidden rounded-lg bg-[#252936]">
+                        {visualUrl ? <img src={visualUrl} alt={scene.title} className="h-full w-full object-cover" /> : <div className="flex h-full items-center justify-center text-xs text-slate-500">No visual</div>}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-indigo-300">SCENE {index + 1} · {scene.duration.toFixed(1)}s · {scene.effect}</p>
+                        <p className="truncate font-medium">{scene.title}</p>
+                        <p className="mt-1 line-clamp-2 text-xs text-slate-400">{scene.narration}</p>
+                        <div className="mt-2 flex items-center gap-2">
+                          <span className={'text-xs ' + (scene.audioUrl ? 'text-green-400' : 'text-amber-400')}>{scene.audioUrl ? '● Narration ready' : '○ Needs narration'}</span>
+                          <label className="cursor-pointer text-xs text-indigo-300 underline">
+                            Upload voice
+                            <input type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" className="sr-only" onChange={e => { void addNarration(index, e.target.files?.[0]); e.currentTarget.value = ''; }} />
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                    {showSceneDetails && <div className="mt-4 grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+                      <label className="text-xs text-slate-300">Scene title<input value={scene.title} onChange={e => setScene(index, { title: e.target.value })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#252936] p-2" /></label>
+                      <label className="text-xs text-slate-300">Visual<select value={imgIdx >= 0 ? String(imgIdx) : 'none'} onChange={e => setScene(index, { visualIndex: e.target.value === 'none' ? null : Number(e.target.value), imageUrl: '' })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#252936] p-2">
+                        <option value="none">No visual</option>{assets.map((asset, i) => <option key={asset.url + i} value={i}>{i + 1}. {asset.name}</option>)}
+                      </select></label>
+                      <label className="text-xs text-slate-300">Duration (seconds)<input type="number" min="1" max="300" step="0.1" value={scene.duration} onChange={e => setScene(index, { duration: Math.max(1, Math.min(300, Number(e.target.value) || 1)) })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#252936] p-2" /></label>
+                      <label className="text-xs text-slate-300">Camera movement<select value={scene.effect} onChange={e => setScene(index, { effect: e.target.value as SceneEffect })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#252936] p-2">
+                        {MOTIONS.map(effect => <option key={effect} value={effect}>{effect}</option>)}
+                      </select></label>
+                      <label className="text-xs text-slate-300">Transition<select value={scene.transition} onChange={e => setScene(index, { transition: e.target.value as SceneTransition })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#252936] p-2">
+                        {TRANSITIONS.map(transition => <option key={transition} value={transition}>{transition}</option>)}
+                      </select></label>
+                      <label className="text-xs text-slate-300">Sound effect<select value={scene.sfxUrl} onChange={e => setScene(index, { sfxUrl: e.target.value, sfx: '' })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#252936] p-2">
+                        <option value="">None / AI matched by name</option>{sfxLibrary.map(a => <option key={a.url} value={a.url}>{a.name}</option>)}
+                      </select></label>
+                      <label className="col-span-full text-xs text-slate-300">Narration<textarea value={scene.narration} onChange={e => setScene(index, { narration: e.target.value, audioUrl: '' })} rows={3} className="mt-1 w-full rounded-lg border border-white/10 bg-[#252936] p-2" /></label>
+                      <label className="col-span-full text-xs text-slate-300">Visual direction<textarea value={scene.visualPrompt} onChange={e => setScene(index, { visualPrompt: e.target.value })} rows={2} className="mt-1 w-full rounded-lg border border-white/10 bg-[#252936] p-2" /></label>
+                    </div>}
+                  </div>;
+                })}
+              </div>}
+          </Section>
+
+          <Section number="6" title="Preview, approve, export" description="The live preview uses the same Remotion composition as the MP4 renderer. Nothing is exported automatically.">
+            {clips.length ? <>
+              <div className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-white/20 bg-black">
+                <Player component={ProductVideo} inputProps={{
+                  clips, productName: title, resolution: '720p', aspectRatio: '16:9',
+                  audioEnabled: true, subtitles, bgmUrl: bgmUrl || null, bgmVolume,
+                }} durationInFrames={frames} fps={30} compositionWidth={1280} compositionHeight={720} controls
+                  style={{ width: '100%', aspectRatio: '16 / 9' }} />
+              </div>
+              <div className="mt-5 flex flex-wrap gap-3 text-sm">
+                <span className={'rounded-lg px-3 py-2 ' + (unmatched ? 'bg-amber-500/10 text-amber-200' : 'bg-green-500/10 text-green-300')}>{unmatched ? unmatched + ' scene(s) need visuals' : '✓ All visuals matched'}</span>
+                <span className={'rounded-lg px-3 py-2 ' + (unvoiced ? 'bg-amber-500/10 text-amber-200' : 'bg-green-500/10 text-green-300')}>{unvoiced ? unvoiced + ' scene(s) need narration' : '✓ All voices ready'}</span>
+                <span className="rounded-lg bg-indigo-500/10 px-3 py-2 text-indigo-200">Captions and camera effects prepared</span>
+              </div>
+              <label className="mt-6 flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-black/20 p-4 text-sm">
+                <input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} className="mt-1 h-4 w-4" />
+                <span>I have reviewed the visuals, script, narration, music and sound levels. I approve this video for export.</span>
+              </label>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button disabled={busy || !approved || !!unmatched || !!unvoiced} onClick={() => void exportVideo()} className="rounded-xl bg-green-600 px-6 py-3 font-semibold hover:bg-green-500 disabled:cursor-not-allowed disabled:opacity-35">Export approved 1080p MP4</button>
+                <button disabled={busy} onClick={prepareEditor} className="rounded-xl border border-white/20 px-5 py-3 hover:bg-white/10">Advanced editor (optional)</button>
+              </div>
+              {(unmatched > 0 || unvoiced > 0) && <p className="mt-3 text-xs text-amber-300">To export, first provide a visual and a narration track for every scene. The optional editor remains available for troubleshooting.</p>}
+            </> : <p className="text-slate-400">Create your scene plan to unlock video preview and export.</p>}
+          </Section>
+        </div>
+        <p className="mt-8 text-center text-xs text-slate-500">Local-first production · ChatGPT/Gemini via copied prompts · Remotion engine · Original Abekyo MIT license retained</p>
+      </div>
+    </main>
+  );
+}
