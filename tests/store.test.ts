@@ -177,6 +177,7 @@ describe('reset', () => {
   function dirtyEveryField() {
     const s = useAppStore.getState();
     s.setClips([clip('a')]);
+    s.setStudioSubtitles([{ id: 'studio-1', text: 'Caption', startTime: 0, endTime: 1, position: 'bottom', fontSize: 5, color: '#ffffff', align: 'center' }]);
     s.setProductData({ name: 'p', description: 'd', images: ['/i.png'], reviews: [] });
     s.setSelectedTemplate('BEFORE_AFTER');
     s.setScenario(scenario('first'));
