@@ -31,6 +31,7 @@ export default function VideoEditPage() {
   // the editor and coming back re-seeded from the stale store array and silently
   // discarded the whole session's work.
   const clips = useAppStore((s) => s.clips);
+  const studioSubtitles = useAppStore((s) => s.studioSubtitles);
   const setClips = useAppStore((s) => s.setClips);
   const productData = useAppStore((s) => s.productData);
   const videoResolution = useAppStore((s) => s.videoResolution);
@@ -45,7 +46,7 @@ export default function VideoEditPage() {
   const setVideoUrl = useAppStore((s) => s.setVideoUrl);
 
   const [mounted, setMounted] = useState(false);
-  const [subtitles, setSubtitles] = useState<Subtitle[]>([]);
+  const [subtitles, setSubtitles] = useState<Subtitle[]>(studioSubtitles);
   const [rendering, setRendering] = useState(false);
   const [renderStatus, setRenderStatus] = useState<RenderStatus>({
     phase: 'idle',
@@ -278,7 +279,7 @@ export default function VideoEditPage() {
         onSaveDraft={handleSaveDraft}
         isSavingDraft={false}
         videoUrl={videoUrl}
-        initialSubtitles={subtitles}
+        initialSubtitles={studioSubtitles}
       />
     </main>
   );
