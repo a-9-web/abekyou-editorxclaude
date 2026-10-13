@@ -15,6 +15,20 @@ import { TimeBasedSubtitle } from './TimeBasedSubtitle';
 import { ClipTransition } from './Transitions';
 import { ImageWithEffects } from './ImageEffects';
 import { LayoutTemplate, LayoutTemplate as LayoutTemplateType } from './LayoutTemplates';
+/** Only local uploaded sound effects may be played in a scene. */
+function localSfxSrc(url: string): string {
+  let asset = url;
+  if (/^https?:\/\//i.test(asset)) {
+    try {
+      const parsed = new URL(asset);
+      if (!['localhost', '127.0.0.1'].includes(parsed.hostname)) return '';
+      asset = parsed.pathname;
+    } catch { return ''; }
+  }
+  return /^\/uploads\/audio\/[a-zA-Z0-9_-]+\.(mp3|wav|ogg|m4a|aac)$/i.test(asset)
+    ? staticFile(asset.slice(1)) : '';
+}
+
 export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, tempo = 1.0, audioEnabled = true, subtitles = [], bgmUrl = null, bgmVolume = 0.3, bgmStartTime = 0, bgmEndTime = null, subtitleAudioVolume = 0.8 }) => {
   // デバッグログを追加してクリップの変更を確認
   debug('[ProductVideo] ========== Component Rendering ==========');
@@ -294,7 +308,10 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, 
           >
             <Audio 
               src={audioSrc}
-              volume={bgmVolume}
+              volume={(frame) => {
+                const speaking = clips.some((c, i) => c.audioUrl && frame >= frameSpans[i].startFrame && frame < frameSpans[i].startFrame + frameSpans[i].durationInFrames);
+                return speaking ? bgmVolume * 0.35 : bgmVolume;
+              }}
               startFrom={bgmStartFrame}
               endAt={bgmStartFrame + bgmDurationFrames}
               loop
@@ -417,6 +434,11 @@ const VideoClipComponent: React.FC<VideoClipComponentProps> = ({
               />
             );
           })()}
+
+          {/* Per-scene sound effects, intentionally separate from narration. */}
+          {clip.sfxUrl && localSfxSrc(clip.sfxUrl) && (
+            <Audio src={localSfxSrc(clip.sfxUrl)} volume={clip.sfxVolume ?? 0.5} />
+          )}
 
           {/* Audio - 字幕読み上げの音声 */}
           {/* audioEnabledがfalseの場合は音声を読み込まない（エクスポート時は常にfalse） */}
