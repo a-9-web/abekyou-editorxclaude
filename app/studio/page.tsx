@@ -395,7 +395,7 @@ export default function StudioPage() {
             {clips.length ? <>
               <div className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-white/20 bg-black">
                 <Player component={ProductVideo} inputProps={{
-                  clips, productName: title, resolution: '720p', aspectRatio: '16:9',
+                  clips, productName: title, resolution: '720p' as const, aspectRatio: '16:9' as const,
                   audioEnabled: true, subtitles, bgmUrl: bgmUrl || null, bgmVolume,
                 }} durationInFrames={frames} fps={30} compositionWidth={1280} compositionHeight={720} controls
                   style={{ width: '100%', aspectRatio: '16 / 9' }} />
