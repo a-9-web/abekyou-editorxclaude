@@ -32,7 +32,8 @@ const STORAGE_KEY = STUDIO_STORAGE_KEY;
 async function prepareVisionThumbnail(url: string): Promise<string> {
   const img = new Image();
   img.src = url;
-  await img.decode();
+  try { await img.decode(); }
+  catch { throw new Error('Unable to decode an image (' + url.split('/').pop() + '). The uploaded file might have expired, been deleted, or be corrupted. Remove it from Studio and re-upload the original image/PDF.'); }
   const max = 640;
   const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
   const canvas = document.createElement('canvas');
