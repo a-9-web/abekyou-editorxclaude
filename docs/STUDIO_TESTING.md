@@ -25,7 +25,7 @@
 Open http://localhost:3000/studio.
 
 To enable local TTS, separately run:
-    python -m pip install --upgrade edge-tts
+    python -m pip install --upgrade "edge-tts==7.3.1"
     python -m edge_tts --voice en-US-GuyNeural --text "Test voice." --write-media test-voice.mp3
 
 If Python is not on PATH, configure EDGE_TTS_PYTHON in .env.local to the absolute path of your Python executable and restart the dev server. Edge TTS is an unofficial online service that may become unavailable. The option to upload existing MP3/WAV narration works without Edge TTS.
