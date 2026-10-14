@@ -149,7 +149,7 @@ export default function StudioPage() {
 
   const resetProject = () => {
     if (busy) return;
-    if (!window.confirm('Reset this Studio project? This removes the saved script, scene plan, image assignments, voices, captions, music and preview from Studio. You cannot undo this action. The original uploaded files will remain on disk until normal cleanup.')) return;
+    if (!window.confirm('Reset this Studio project? This removes the saved script, scene plan, image assignments, voices, captions, music and preview from Studio. You cannot undo this action. Uploaded media files on disk will not be deleted by this reset. Optional retention cleanup applies only if configured.')) return;
     try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* some browsers block storage */ }
     useAppStore.getState().reset();
     setTitle('My YouTube Story');
@@ -169,7 +169,7 @@ export default function StudioPage() {
     setShowSceneDetails(false);
     setApproved(false);
     setError('');
-    setStatus('New blank Studio project ready. Existing media files on disk are not deleted.');
+    setStatus('New blank Studio project ready. Uploaded media files remain on disk; delete them separately if needed.');
   };
 
   const createDraft = () => {
