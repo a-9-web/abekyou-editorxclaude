@@ -4,6 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdir, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { explainVoiceFailure } from '@/lib/studio/voice-errors';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -58,11 +59,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ url: '/uploads/audio/' + filename, size: result.size });
   } catch (error) {
     await unlink(outputPath).catch(() => {});
-    const message = error instanceof Error ? error.message : String(error);
-    const hint = /No module named edge_tts|ENOENT|not found/i.test(message)
-      ? 'Install Python and run: python -m pip install edge-tts'
-      : 'Edge TTS failed. Check Internet access, try again, or upload narration audio manually.';
-    return NextResponse.json({ error: hint }, { status: 503 });
+    // Never log execFile's error.message: it includes the full --text script.
+    // The classifier reads only stderr/exit codes and returns safe guidance.
+    const failure = explainVoiceFailure(error);
+    console.warn('[studio/voice] TTS generation failed:', failure.code);
+    return NextResponse.json(failure, { status: 503 });
   } finally {
     generating = false;
   }
