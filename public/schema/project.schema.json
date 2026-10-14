@@ -206,6 +206,12 @@
           "minimum": 0,
           "maximum": 1,
           "description": "Per-clip sound effect volume, 0–1. Defaults to 0.5."
+        },
+        "narrationPlaybackRate": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2,
+          "description": "Optional narration playback rate. Studio sets 1.0 to preserve the voice provider's natural speed; legacy clips default to 1.2."
         }
       }
     },
