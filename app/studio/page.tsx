@@ -191,15 +191,16 @@ export default function StudioPage() {
 
   const moveAsset = (from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || from >= assets.length || to >= assets.length) return;
-    setAssets(current => {
-      const next = [...current];
-      const [item] = next.splice(from, 1);
-      next.splice(to, 0, item);
-      return next;
-    });
-    // The visualIndex is a POSITION in the uploaded asset list. Reordering
-    // changes the scene at that position, rather than silently keeping the
-    // old assignment. Explicitly assigned URLs are unaffected.
+    const next = [...assets];
+    const [item] = next.splice(from, 1);
+    next.splice(to, 0, item);
+    setAssets(next);
+    // AI-reviewed explicit image URLs are stable across asset reordering.
+    // Keep their visualIndex coherent with the actual asset order.
+    setScenes(current => current.map(scene => scene.imageUrl
+      ? { ...scene, visualIndex: Math.max(0, next.findIndex(asset => asset.url === scene.imageUrl)) }
+      : scene));
+    // Scenes using placeholder indices still follow the visual order.
     setVisionMatches([]);
     setLastAppliedVision([]);
     setApproved(false);
@@ -210,13 +211,20 @@ export default function StudioPage() {
     setLastAppliedVision([]);
     setAssets(current => current.filter((_, i) => i !== index));
     const removedUrl = assets[index]?.url || '';
-    setScenes(current => current.map(scene => ({
-      ...scene,
-      imageUrl: scene.imageUrl === removedUrl ? '' : scene.imageUrl,
-      visualIndex: scene.visualIndex === index ? null
-        : scene.visualIndex !== null && scene.visualIndex > index ? scene.visualIndex - 1
-        : scene.visualIndex,
-    })));
+    const remaining = assets.filter((_, i) => i !== index);
+    setScenes(current => current.map(scene => {
+      if (scene.imageUrl) {
+        if (scene.imageUrl === removedUrl) return { ...scene, imageUrl: '', visualIndex: null };
+        const position = remaining.findIndex(a => a.url === scene.imageUrl);
+        return { ...scene, visualIndex: position >= 0 ? position : null };
+      }
+      return {
+        ...scene,
+        visualIndex: scene.visualIndex === index ? null
+          : scene.visualIndex !== null && scene.visualIndex > index ? scene.visualIndex - 1
+          : scene.visualIndex,
+      };
+    }));
     setApproved(false);
   };
 
