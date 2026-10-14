@@ -56,3 +56,40 @@ If Python is not on PATH, configure EDGE_TTS_PYTHON in .env.local to the absolut
 - Blank preview: ensure each scene has a matched uploaded asset, check that the server is still running, and refresh.
 - MP4 fails: run npm run build, check terminal, then retry. First Remotion render may download Chromium.
 - Do NOT merge if npm build or tests fail. Send the complete error log.
+
+
+## Voice generation: diagnosing HTTP 503
+The Studio has a "Test voice" button beside "Generate all narration". Always try that first.
+If the route returns HTTP 503, the UI now includes a more specific error category
+(Python missing, package missing, speech service rejected the request, no audio,
+network, certificate problem, time-out, or unknown).
+
+Check Python independently in Windows PowerShell:
+
+    python --version
+    python -m pip show edge-tts
+    python -m edge_tts --voice en-US-GuyNeural --text "Hello, this is a test." --write-media test-voice.mp3
+
+If the standalone command fails, its traceback is the best clue. Edge TTS uses
+an unofficial online speech service. Installation alone does not guarantee
+the remote service is reachable. You may upload narration audio manually if
+that service is unavailable.
+
+If the standalone command succeeds but Studio fails, restart npm run dev and
+test using the dedicated button; check the selected Python via:
+
+    python -c "import sys; print(sys.executable)"
+
+For non-default Python paths set EDGE_TTS_PYTHON to this path in .env.local.
+
+IMPORTANT: The server intentionally does NOT print the raw Python execFile
+command or unredacted stderr, since the command contains the complete script.
+The diagnostic response only contains a safe category and next steps.
+
+## Remotion license console notice
+The browser may print a license acknowledgement notice. This is separate from
+HTTP 503 and does not block the renderer. Review the Remotion license and FAQ:
+https://www.remotion.dev/docs/license/faq
+The Remotion Player acknowledgeRemotionLicense prop only hides that notice;
+it does not grant permission to use the library. Use it only after reviewing
+and acknowledging the applicable license.
