@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { validateVisualSuggestions } from '@/lib/studio/vision';
+import { describeGeminiVisionFailure } from '@/lib/studio/vision-errors';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -107,27 +108,33 @@ export async function POST(request: NextRequest) {
       });
     } finally { clearTimeout(timeout); }
     if (!response.ok) {
-      const code = response.status;
-      const message = code === 429 ? 'Gemini quota or rate limit reached. Retry later, or match assets manually.'
-        : code === 401 || code === 403 ? 'Gemini rejected your API key or model access. Check the API key and free-tier model.'
-        : 'Gemini visual analysis failed (HTTP ' + code + '). Try again or use manual matching.';
-      return NextResponse.json({ error: message }, { status: 502 });
+      const providerBody: unknown = await response.json().catch(() => null);
+      const failure = describeGeminiVisionFailure(response.status, providerBody, model);
+      // Never log the provider's raw message: it may include snippets of user prompts.
+      console.warn('[studio/vision] provider failure:', failure.code, failure.status, model);
+      return NextResponse.json({ error: failure.message, code: failure.code, upstreamStatus: response.status }, { status: 502 });
     }
     const responseBody = await response.json() as Record<string, unknown>;
     const candidates = Array.isArray(responseBody.candidates) ? responseBody.candidates : [];
     const candidate = candidates[0];
     const output = isRecord(candidate) && isRecord(candidate.content) && Array.isArray(candidate.content.parts)
       ? candidate.content.parts.filter(isRecord).map(p => typeof p.text === 'string' ? p.text : '').join('') : '';
-    if (!output) return NextResponse.json({ error: 'Gemini did not return visual analysis JSON.' }, { status: 502 });
+    if (!output) {
+      const finish = isRecord(candidate) && typeof candidate.finishReason === 'string' ? candidate.finishReason : 'UNKNOWN';
+      console.warn('[studio/vision] no candidate text:', finish, model);
+      return NextResponse.json({ error: 'Gemini did not return visual analysis JSON (' + finish.slice(0, 40) + '). Try fewer images or a different model.', code: 'NO_RESPONSE' }, { status: 502 });
+    }
     let parsed: unknown;
     try { parsed = JSON.parse(output.replace(/^\s*\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}\s*$/, '')); }
-    catch { return NextResponse.json({ error: 'Gemini returned non-JSON output; retry with fewer images.' }, { status: 502 }); }
+    catch { return NextResponse.json({ error: 'Gemini returned invalid JSON; retry with fewer images or another model.', code: 'INVALID_MODEL_OUTPUT' }, { status: 502 }); }
     const matches = validateVisualSuggestions(parsed, assets.length, scenes.length);
-    if (!matches.length) return NextResponse.json({ error: 'Gemini returned no valid image matches.' }, { status: 502 });
+    if (!matches.length) return NextResponse.json({ error: 'Gemini returned no valid image matches. Try another model or match images manually.', code: 'NO_VALID_MATCHES' }, { status: 502 });
     return NextResponse.json({ matches, model });
-  } catch {
-    // Never echo API keys or images or uploaded narration in error messages.
-    return NextResponse.json({ error: 'Visual analysis connection failed or timed out. Try a smaller batch.' }, { status: 502 });
+  } catch (failure) {
+    // Never echo API keys, input images or prompts in error messages.
+    const isTimeout = failure instanceof Error && failure.name === 'AbortError';
+    console.warn('[studio/vision] visual analysis', isTimeout ? 'timed out' : 'failed unexpectedly');
+    return NextResponse.json({ error: isTimeout ? 'Gemini visual analysis timed out after 55 seconds. Try fewer images.' : 'Gemini visual analysis failed unexpectedly. Try fewer images and check the server terminal.', code: isTimeout ? 'TIMEOUT' : 'CONNECTION_FAILED' }, { status: 502 });
   } finally {
     analyzing = false;
   }
