@@ -6,6 +6,8 @@ import { Player } from '@remotion/player';
 import { ProductVideo } from '@/src/ProductVideo';
 import { computeTotalFrames } from '@/src/timeline';
 import { useAppStore } from '@/lib/store';
+import type { Subtitle } from '@/src/types';
+import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
 import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
 import { uploadFile } from '@/lib/utils/uploadFile';
 import {
@@ -24,7 +26,7 @@ const VOICES = [
 ];
 const MOTIONS: SceneEffect[] = ['kenBurns', 'zoom', 'pan', 'zoomOut', 'pulse', 'none'];
 const TRANSITIONS: SceneTransition[] = ['none', 'fade', 'crossfade', 'slideLeft', 'slideRight', 'zoomIn', 'zoomOut'];
-const STORAGE_KEY = 'abekyo.studio.draft.v1';
+const STORAGE_KEY = STUDIO_STORAGE_KEY;
 
 function mediaDuration(url: string): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -61,6 +63,8 @@ export default function StudioPage() {
   const [script, setScript] = useState('');
   const [scenes, setScenes] = useState<StudioScene[]>([]);
   const [assets, setAssets] = useState<StudioAsset[]>([]);
+  const [subtitleOverrides, setSubtitleOverrides] = useState<Subtitle[] | null>(null);
+  const [draggedAsset, setDraggedAsset] = useState<number | null>(null);
   const [sfxLibrary, setSfxLibrary] = useState<StudioAsset[]>([]);
   const [bgmUrl, setBgmUrl] = useState('');
   const [bgmVolume, setBgmVolume] = useState(0.22);
@@ -83,16 +87,18 @@ export default function StudioPage() {
       if (typeof data.script === 'string') setScript(data.script);
       if (Array.isArray(data.scenes)) setScenes(data.scenes as StudioScene[]);
       if (Array.isArray(data.assets)) setAssets(data.assets as StudioAsset[]);
+      if (Array.isArray(data.subtitleOverrides)) setSubtitleOverrides(data.subtitleOverrides as Subtitle[]);
       if (Array.isArray(data.sfxLibrary)) setSfxLibrary(data.sfxLibrary as StudioAsset[]);
       if (typeof data.bgmUrl === 'string') setBgmUrl(data.bgmUrl);
     } catch { /* malformed storage should never crash the production flow */ }
   }, []);
   useEffect(() => {
-    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, script, scenes, assets, sfxLibrary, bgmUrl })); }
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides })); }
     catch { /* quota/private browsing: the in-memory project still works */ }
-  }, [title, script, scenes, assets, sfxLibrary, bgmUrl]);
+  }, [title, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides]);
 
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
+    if ('duration' in change || 'narration' in change) setSubtitleOverrides(null);
     setApproved(false);
     setScenes(previous => previous.map((item, i) => i === index ? { ...item, ...change } : item));
   }, []);
@@ -103,7 +109,7 @@ export default function StudioPage() {
     return found ? { ...scene, sfxUrl: found.url } : scene;
   }), [scenes, sfxLibrary]);
   const clips = useMemo(() => sceneToClips(preparedScenes, assets), [preparedScenes, assets]);
-  const subtitles = useMemo(() => scenesToSubtitles(preparedScenes), [preparedScenes]);
+  const subtitles = useMemo(() => subtitleOverrides ?? scenesToSubtitles(preparedScenes), [preparedScenes, subtitleOverrides]);
   const frames = Math.max(30, computeTotalFrames(clips));
   const unmatched = clips.filter(c => !c.imageUrl).length;
   const unvoiced = clips.filter(c => !c.audioUrl).length;
@@ -114,7 +120,7 @@ export default function StudioPage() {
   const createDraft = () => {
     try {
       const plan = draftFromScript(title, script);
-      setScenes(plan.scenes); setApproved(false); setError(''); setStatus('Draft prepared. For more expressive direction, copy the prompt into ChatGPT or Gemini.');
+      setScenes(plan.scenes); setSubtitleOverrides(null); setApproved(false); setError(''); setStatus('Draft prepared. For more expressive direction, copy the prompt into ChatGPT or Gemini.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
   const importDirectorPlan = () => {
@@ -123,9 +129,34 @@ export default function StudioPage() {
       if (scenes.some(s => s.audioUrl)) {
         if (!window.confirm('Importing an AI scene plan replaces the current scene narration and its voice files. Continue?')) return;
       }
-      setTitle(plan.title); setScenes(plan.scenes); setApproved(false); setError('');
+      setTitle(plan.title); setScenes(plan.scenes); setSubtitleOverrides(null); setApproved(false); setError('');
       setStatus('AI Director plan imported: ' + plan.scenes.length + ' scenes. Add visuals and generate narration.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+  };
+
+  const moveAsset = (from: number, to: number) => {
+    if (from === to || from < 0 || to < 0 || from >= assets.length || to >= assets.length) return;
+    setAssets(current => {
+      const next = [...current];
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item);
+      return next;
+    });
+    // The visualIndex is a POSITION in the uploaded asset list. Reordering
+    // changes the scene at that position, rather than silently keeping the
+    // old assignment. Explicitly assigned URLs are unaffected.
+    setApproved(false);
+  };
+
+  const removeAsset = (index: number) => {
+    setAssets(current => current.filter((_, i) => i !== index));
+    setScenes(current => current.map(scene => ({
+      ...scene,
+      visualIndex: scene.visualIndex === index ? null
+        : scene.visualIndex !== null && scene.visualIndex > index ? scene.visualIndex - 1
+        : scene.visualIndex,
+    })));
+    setApproved(false);
   };
 
   const addVisuals = async (incoming: FileList | null) => {
@@ -210,6 +241,7 @@ export default function StudioPage() {
         const length = await mediaDuration(body.url);
         resultScenes[i] = { ...resultScenes[i], audioUrl: body.url, duration: durationForNarrationFile(length) };
         setScenes([...resultScenes]);
+        setSubtitleOverrides(null);
       }
       setStatus('Narration generated. Scene lengths synchronized to audio metadata.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -219,6 +251,7 @@ export default function StudioPage() {
   const prepareEditor = () => {
     store.setClips(clips);
     store.setStudioSubtitles(subtitles);
+    store.setVideoUrl(null);
     store.setProductData({ name: title, description: script.slice(0, 1000), images: assets.map(a => a.url), reviews: [] });
     store.setBgmUrl(bgmUrl || null); store.setBgmVolume(bgmVolume);
     store.setAudioEnabled(true); store.setVideoAspectRatio('16:9'); store.setVideoResolution('1080p');
@@ -323,11 +356,22 @@ export default function StudioPage() {
               <input disabled={busy} type="file" multiple accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={e => { void addVisuals(e.target.files); e.currentTarget.value = ''; }} />
             </label>
             {assets.length > 0 && <div className="mt-4">
-              <p className="mb-3 text-sm text-slate-300">{assets.length} imported visual(s), in upload order</p>
+              <p className="mb-3 text-sm text-slate-300">{assets.length} imported visual(s). Drag thumbnails or use arrows to reorder; your scene-to-position mapping updates automatically.</p>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-8">
-                {assets.map((asset, i) => <div key={asset.url + i} className="overflow-hidden rounded-lg border border-white/10 bg-black/30">
-                  <img src={asset.url} alt={asset.name} loading="lazy" className="aspect-video w-full object-cover" />
+                {assets.map((asset, i) => <div key={asset.url + i}
+                  draggable={!busy}
+                  onDragStart={() => setDraggedAsset(i)}
+                  onDragOver={event => event.preventDefault()}
+                  onDrop={event => { event.preventDefault(); if (draggedAsset !== null) moveAsset(draggedAsset, i); setDraggedAsset(null); }}
+                  onDragEnd={() => setDraggedAsset(null)}
+                  className="overflow-hidden rounded-lg border border-white/10 bg-black/30 cursor-grab">
+                  <img src={asset.url} alt={asset.name} loading="lazy" draggable={false} className="aspect-video w-full object-cover" />
                   <p title={asset.name} className="truncate px-2 py-1 text-[10px] text-slate-400">{i + 1}. {asset.name}</p>
+                  <div className="flex justify-around border-t border-white/10 text-xs">
+                    <button disabled={busy || i===0} onClick={() => moveAsset(i,i-1)} className="px-2 py-1.5 disabled:opacity-30" aria-label={'Move ' + asset.name + ' earlier'}>←</button>
+                    <button disabled={busy || i===assets.length-1} onClick={() => moveAsset(i,i+1)} className="px-2 py-1.5 disabled:opacity-30" aria-label={'Move ' + asset.name + ' later'}>→</button>
+                    <button disabled={busy} onClick={() => removeAsset(i)} className="px-2 py-1.5 text-red-300" aria-label={'Remove ' + asset.name}>×</button>
+                  </div>
                 </div>)}
               </div>
             </div>}
