@@ -8,7 +8,7 @@ import { computeTotalFrames } from '@/src/timeline';
 import { useAppStore } from '@/lib/store';
 import type { Subtitle } from '@/src/types';
 import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
-import type { VisualSuggestion } from '@/lib/studio/vision';
+import { applyVisualSuggestions, type AppliedVisualPlan, type VisualSuggestion } from '@/lib/studio/vision';
 import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
 import { uploadFile } from '@/lib/utils/uploadFile';
 import {
@@ -85,6 +85,7 @@ export default function StudioPage() {
   const [subtitleOverrides, setSubtitleOverrides] = useState<Subtitle[] | null>(null);
   const [draggedAsset, setDraggedAsset] = useState<number | null>(null);
   const [visionMatches, setVisionMatches] = useState<VisualSuggestion[]>([]);
+  const [lastAppliedVision, setLastAppliedVision] = useState<AppliedVisualPlan['details']>([]);
   const [sfxLibrary, setSfxLibrary] = useState<StudioAsset[]>([]);
   const [bgmUrl, setBgmUrl] = useState('');
   const [bgmVolume, setBgmVolume] = useState(0.22);
@@ -124,7 +125,10 @@ export default function StudioPage() {
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
     if ('duration' in change || 'narration' in change) setSubtitleOverrides(null);
     setApproved(false);
-    if ('visualIndex' in change || 'visualPrompt' in change || 'narration' in change) setVisionMatches([]);
+    if ('visualIndex' in change || 'visualPrompt' in change || 'narration' in change) {
+      setVisionMatches([]);
+      setLastAppliedVision([]);
+    }
     setScenes(previous => previous.map((item, i) => i === index ? { ...item, ...change } : item));
   }, []);
   const preparedScenes = useMemo(() => scenes.map(scene => {
@@ -171,14 +175,18 @@ export default function StudioPage() {
     // changes the scene at that position, rather than silently keeping the
     // old assignment. Explicitly assigned URLs are unaffected.
     setVisionMatches([]);
+    setLastAppliedVision([]);
     setApproved(false);
   };
 
   const removeAsset = (index: number) => {
     setVisionMatches([]);
+    setLastAppliedVision([]);
     setAssets(current => current.filter((_, i) => i !== index));
+    const removedUrl = assets[index]?.url || '';
     setScenes(current => current.map(scene => ({
       ...scene,
+      imageUrl: scene.imageUrl === removedUrl ? '' : scene.imageUrl,
       visualIndex: scene.visualIndex === index ? null
         : scene.visualIndex !== null && scene.visualIndex > index ? scene.visualIndex - 1
         : scene.visualIndex,
@@ -198,6 +206,7 @@ export default function StudioPage() {
         next.push({ name: expanded[i].name, url: result.url });
       }
       setVisionMatches([]);
+      setLastAppliedVision([]);
       setAssets(prev => [...prev, ...next]);
       setStatus('Imported ' + next.length + ' visual(s). PDF pages stay in their original order.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -230,17 +239,17 @@ export default function StudioPage() {
   };
 
   const applyVisionMatches = () => {
-    const assigned = new Map<number, number>();
-    for (const match of [...visionMatches].sort((a, b) => b.confidence - a.confidence)) {
-      if (match.sceneIndex !== null && !assigned.has(match.sceneIndex)) {
-        assigned.set(match.sceneIndex, match.assetIndex);
-      }
+    const result = applyVisualSuggestions(scenes, assets, visionMatches);
+    if (!result.assigned) {
+      setError('No usable image matches were returned. Review the suggestions or match images manually.');
+      return;
     }
-    if (!assigned.size) { setError('No confident scene assignments were returned.'); return; }
-    setScenes(previous => previous.map((scene, i) => assigned.has(i)
-      ? { ...scene, visualIndex: assigned.get(i)!, imageUrl: '' } : scene));
+    setScenes(result.scenes);
+    setLastAppliedVision(result.details);
     setApproved(false);
-    setStatus('Applied ' + assigned.size + ' image-to-scene matches. Check remaining scenes in the storyboard.');
+    setError('');
+    setStatus('AI image mapping applied: ' + result.changed + ' changed, ' + result.unchanged +
+      ' already matched, ' + result.skipped + ' skipped. Applied images are now linked to their scenes.');
     setVisionMatches([]);
   };
 
@@ -443,6 +452,7 @@ export default function StudioPage() {
                   <p className="mt-1 text-xs text-slate-400">Uses a Gemini API free-tier-eligible vision model. Only starts on your click; resized images and scene text are sent to Google. Needs your own Gemini API key in .env.local. Free-tier limits vary.</p></div>
                 <button onClick={() => void analyzeVisuals()} disabled={busy || !scenes.length || !assets.length} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-sm font-medium text-cyan-200 disabled:opacity-40">Inspect &amp; match visuals</button>
               </div>
+              {lastAppliedVision.length > 0 && <p role="status" className="mt-3 rounded-lg border border-green-500/20 bg-green-500/10 p-2 text-xs text-green-200">AI matches applied to {lastAppliedVision.length} scene(s). Scroll to Scene Assembly to see assigned images; imported asset order stays unchanged.</p>}
               {visionMatches.length > 0 && <div className="mt-3 border-t border-white/10 pt-3">
                 <p className="mb-2 text-sm text-white">AI suggestions — review before changing your scene assignments:</p>
                 <div className="max-h-52 overflow-y-auto space-y-2">
@@ -535,6 +545,7 @@ export default function StudioPage() {
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-xs font-semibold text-indigo-300">SCENE {index + 1} · {scene.duration.toFixed(1)}s · {scene.effect}</p><div className="flex gap-1"><button disabled={index === 0 || busy} aria-label={"Move scene " + (index + 1) + " earlier"} onClick={() => { setApproved(false); setScenes(previous => { const next = [...previous]; [next[index-1], next[index]] = [next[index], next[index-1]]; return next; }); }} className="rounded bg-white/10 px-2 text-xs disabled:opacity-25">↑</button><button disabled={index === scenes.length - 1 || busy} aria-label={"Move scene " + (index + 1) + " later"} onClick={() => { setApproved(false); setScenes(previous => { const next = [...previous]; [next[index+1], next[index]] = [next[index], next[index+1]]; return next; }); }} className="rounded bg-white/10 px-2 text-xs disabled:opacity-25">↓</button></div></div>
                         <p className="truncate font-medium">{scene.title}</p>
+                        <p className="truncate text-[11px] text-slate-500">Visual: {visualUrl ? (assets.find(asset => asset.url === visualUrl)?.name || 'assigned image') : 'none'}{lastAppliedVision.some(match => match.sceneIndex === index) ? ' · AI matched' : ''}</p>
                         <p className="mt-1 line-clamp-2 text-xs text-slate-400">{scene.narration}</p>
                         <div className="mt-2 flex items-center gap-2">
                           <span className={'text-xs ' + (scene.audioUrl ? 'text-green-400' : 'text-amber-400')}>{scene.audioUrl ? '● Narration ready' : '○ Needs narration'}</span>
