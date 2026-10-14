@@ -52,6 +52,7 @@ export interface VideoClip {
   imageEffect?: 'none' | 'kenBurns' | 'zoom' | 'pan' | 'zoomOut' | 'pulse'; // 画像アニメーション効果（デフォルト: 'none'）
   sfxUrl?: string; // Optional local sound effect played at the start of the clip
   sfxVolume?: number; // 0-1 sound effect mix level
+  narrationPlaybackRate?: number; // Optional per-clip narration playback rate; Studio uses 1.0 for natural speech.
   audioStartTime?: number; // 音声の開始位置（秒、カット時に使用）
   transitionType?: TransitionType; // トランジションの種類（デフォルト: 'none'）
   transitionDuration?: number; // トランジションの長さ（秒、デフォルト: 0.5）
