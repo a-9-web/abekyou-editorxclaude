@@ -209,6 +209,9 @@ export function validateProject(input: unknown): ValidationResult {
       if (clip.transitionDuration !== undefined && (!isFiniteNumber(clip.transitionDuration) || clip.transitionDuration <= 0)) {
         err(at('transitionDuration'), 'transitionDuration must be a positive number (seconds)');
       }
+      if (clip.narrationPlaybackRate !== undefined && (!isFiniteNumber(clip.narrationPlaybackRate) || clip.narrationPlaybackRate < 0.5 || clip.narrationPlaybackRate > 2)) {
+        err(at('narrationPlaybackRate'), 'narrationPlaybackRate must be between 0.5 and 2');
+      }
       if (clip.audioStartTime !== undefined && (!isFiniteNumber(clip.audioStartTime) || clip.audioStartTime < 0)) {
         err(at('audioStartTime'), 'audioStartTime must be a number >= 0 (seconds)');
       }
