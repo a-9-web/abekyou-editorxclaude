@@ -46,6 +46,7 @@ describe('Studio storyboard workflow', () => {
     expect(clips[0].imageUrl).toBe(assets[0].url);
     expect(clips[1].imageUrl).toBe(assets[1].url);
     expect(clips[0].imageEffect).toBe('kenBurns');
+    expect(clips[0].narrationPlaybackRate).toBe(1.0);
     expect(clips[0].sfxUrl).toBe('');
     expect(clips[0].text).toBe('');
   });
@@ -59,7 +60,7 @@ describe('Studio storyboard workflow', () => {
     expect(subtitles[1].endTime).toBe(9);
   });
 
-  it('uses the current 1.2x player narration playback rate for audio duration', () => {
+  it('keeps Studio narration at its original voice speed and reserves short breathing room', () => {
     expect(durationForNarrationFile(12)).toBeCloseTo(12.25);
   });
 
