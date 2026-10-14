@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useAppStore } from '@/lib/store';
+import { mergeEditorDraft, STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
 import { VideoEditor, type ExportPayload } from '@/components/VideoEditor';
 import type { Subtitle, VideoResolution } from '@/src/types';
 
@@ -33,6 +34,7 @@ export default function VideoEditPage() {
   const clips = useAppStore((s) => s.clips);
   const studioSubtitles = useAppStore((s) => s.studioSubtitles);
   const setClips = useAppStore((s) => s.setClips);
+  const setStudioSubtitles = useAppStore((s) => s.setStudioSubtitles);
   const productData = useAppStore((s) => s.productData);
   const videoResolution = useAppStore((s) => s.videoResolution);
   const videoAspectRatio = useAppStore((s) => s.videoAspectRatio);
@@ -180,7 +182,22 @@ export default function VideoEditPage() {
   };
 
   const handleSaveDraft = async (subs: Subtitle[]) => {
-    setSubtitles(subs);
+    // Copy editable timeline back into the Studio draft before navigating away.
+    const raw = window.localStorage.getItem(STUDIO_STORAGE_KEY);
+    if (!raw) {
+      setStudioSubtitles(subs);
+      setSubtitles(subs);
+      return;
+    }
+    try {
+      const draft = mergeEditorDraft(JSON.parse(raw), useAppStore.getState().clips, subs);
+      if (!draft) throw new Error('Invalid Studio draft format');
+      window.localStorage.setItem(STUDIO_STORAGE_KEY, JSON.stringify(draft));
+      setStudioSubtitles(subs);
+      setSubtitles(subs);
+    } catch (error) {
+      throw new Error('Could not save back to Studio: ' + (error instanceof Error ? error.message : String(error)));
+    }
   };
 
   if (!mounted) {
@@ -280,6 +297,7 @@ export default function VideoEditPage() {
         isSavingDraft={false}
         videoUrl={videoUrl}
         initialSubtitles={studioSubtitles}
+        returnPath="/studio"
       />
     </main>
   );
