@@ -69,7 +69,7 @@ export default function VideoEditPage() {
 
   useEffect(() => {
     if (mounted && !hadClipsOnMount.current) {
-      router.replace('/');
+      router.replace('/studio');
     }
   }, [mounted, router]);
 
