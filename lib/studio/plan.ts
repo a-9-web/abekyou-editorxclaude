@@ -136,5 +136,7 @@ export function scenesToSubtitles(scenes: StudioScene[]): Subtitle[] {
   return result;
 }
 export function durationForNarrationFile(actualSeconds: number): number {
-  return Math.max(1, Math.round((actualSeconds / NARRATION_PLAYBACK_RATE + 0.3) * 100) / 100);
+  // Studio preserves the TTS provider's original pacing (1.0x) rather than
+  // inheriting Abekyo's historical 1.2x narration speedup.
+  return Math.max(1, Math.round((actualSeconds + 0.25) * 100) / 100);
 }
