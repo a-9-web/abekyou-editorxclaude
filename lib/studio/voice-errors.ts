@@ -45,7 +45,7 @@ export function explainVoiceFailure(problem: unknown): VoiceFailure {
     return { code: 'RATE_LIMITED', error: 'The speech service is rate-limiting requests. Wait a few minutes before trying a short voice sample.' };
   }
   if (/\b(401|403)\b|Forbidden|Unauthorized|HandshakeError|Invalid response status/i.test(details)) {
-    return { code: 'SERVICE_REJECTED', error: 'The Edge speech service rejected the request. Update edge-tts, try another voice/network, or upload MP3/WAV narration instead.' };
+    return { code: 'SERVICE_REJECTED', error: 'The Edge speech service rejected the connection (403). edge-tts 7.2.8 uses an outdated handshake; run python -m pip install --upgrade edge-tts==7.3.1, then test again. If it still fails, try another network or upload MP3/WAV narration.' };
   }
   if (/ClientConnectorError|ClientOSError|ConnectionResetError|ConnectionError|Name or service not known|socket|WebSocket|TimeoutError|network is unreachable|Temporary failure in name resolution|ServerDisconnectedError/i.test(details)) {
     return { code: 'NETWORK_ERROR', error: 'Could not connect reliably to the Edge speech service. Check Internet, DNS, firewall, VPN or proxy settings.' };
