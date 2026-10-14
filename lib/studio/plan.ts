@@ -1,5 +1,4 @@
 import type { Subtitle, VideoClip } from '@/src/types';
-import { NARRATION_PLAYBACK_RATE } from '@/src/timeline';
 
 export const MAX_STUDIO_SCENES = 80;
 export type SceneEffect = NonNullable<VideoClip['imageEffect']>;
@@ -110,7 +109,7 @@ export function sceneToClips(scenes: StudioScene[], assets: StudioAsset[]): Vide
   return scenes.map((scene, index) => ({
     plotName: scene.title, text: '',
     imageUrl: scene.imageUrl || (scene.visualIndex !== null ? assets[scene.visualIndex]?.url : '') || null,
-    audioUrl: scene.audioUrl, duration: scene.duration, index, totalClips: scenes.length,
+    audioUrl: scene.audioUrl, narrationPlaybackRate: 1.0, duration: scene.duration, index, totalClips: scenes.length,
     imageEffect: scene.effect, transitionType: scene.transition, transitionDuration: 0.5,
     sfxUrl: scene.sfxUrl, sfxVolume: 0.5,
   }));
