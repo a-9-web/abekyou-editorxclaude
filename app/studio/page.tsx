@@ -60,6 +60,7 @@ export default function StudioPage() {
   const router = useRouter();
   const store = useAppStore();
   const [title, setTitle] = useState('My YouTube Story');
+  const [hydrated, setHydrated] = useState(false);
   const [script, setScript] = useState('');
   const [scenes, setScenes] = useState<StudioScene[]>([]);
   const [assets, setAssets] = useState<StudioAsset[]>([]);
@@ -91,11 +92,15 @@ export default function StudioPage() {
       if (Array.isArray(data.sfxLibrary)) setSfxLibrary(data.sfxLibrary as StudioAsset[]);
       if (typeof data.bgmUrl === 'string') setBgmUrl(data.bgmUrl);
     } catch { /* malformed storage should never crash the production flow */ }
+    finally { setHydrated(true); }
   }, []);
   useEffect(() => {
+    // Never overwrite a saved project with React's initial empty state before hydration.
+    // This matters especially in Next.js development Strict Mode.
+    if (!hydrated) return;
     try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides })); }
     catch { /* quota/private browsing: the in-memory project still works */ }
-  }, [title, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides]);
+  }, [hydrated, title, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides]);
 
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
     if ('duration' in change || 'narration' in change) setSubtitleOverrides(null);
