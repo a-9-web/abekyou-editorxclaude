@@ -8,6 +8,7 @@ import { computeTotalFrames } from '@/src/timeline';
 import { useAppStore } from '@/lib/store';
 import type { Subtitle } from '@/src/types';
 import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
+import type { VisualSuggestion } from '@/lib/studio/vision';
 import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
 import { uploadFile } from '@/lib/utils/uploadFile';
 import {
@@ -27,6 +28,23 @@ const VOICES = [
 const MOTIONS: SceneEffect[] = ['kenBurns', 'zoom', 'pan', 'zoomOut', 'pulse', 'none'];
 const TRANSITIONS: SceneTransition[] = ['none', 'fade', 'crossfade', 'slideLeft', 'slideRight', 'zoomIn', 'zoomOut'];
 const STORAGE_KEY = STUDIO_STORAGE_KEY;
+
+async function prepareVisionThumbnail(url: string): Promise<string> {
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const max = 640;
+  const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+  const ctx = canvas.getContext('2d', { alpha: false });
+  if (!ctx) throw new Error('Cannot create thumbnail canvas.');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.67).split(',')[1];
+}
 
 function mediaDuration(url: string): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -66,6 +84,7 @@ export default function StudioPage() {
   const [assets, setAssets] = useState<StudioAsset[]>([]);
   const [subtitleOverrides, setSubtitleOverrides] = useState<Subtitle[] | null>(null);
   const [draggedAsset, setDraggedAsset] = useState<number | null>(null);
+  const [visionMatches, setVisionMatches] = useState<VisualSuggestion[]>([]);
   const [sfxLibrary, setSfxLibrary] = useState<StudioAsset[]>([]);
   const [bgmUrl, setBgmUrl] = useState('');
   const [bgmVolume, setBgmVolume] = useState(0.22);
@@ -105,6 +124,7 @@ export default function StudioPage() {
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
     if ('duration' in change || 'narration' in change) setSubtitleOverrides(null);
     setApproved(false);
+    if ('visualIndex' in change || 'visualPrompt' in change || 'narration' in change) setVisionMatches([]);
     setScenes(previous => previous.map((item, i) => i === index ? { ...item, ...change } : item));
   }, []);
   const preparedScenes = useMemo(() => scenes.map(scene => {
@@ -150,10 +170,12 @@ export default function StudioPage() {
     // The visualIndex is a POSITION in the uploaded asset list. Reordering
     // changes the scene at that position, rather than silently keeping the
     // old assignment. Explicitly assigned URLs are unaffected.
+    setVisionMatches([]);
     setApproved(false);
   };
 
   const removeAsset = (index: number) => {
+    setVisionMatches([]);
     setAssets(current => current.filter((_, i) => i !== index));
     setScenes(current => current.map(scene => ({
       ...scene,
@@ -175,11 +197,53 @@ export default function StudioPage() {
         const result = await uploadFile(expanded[i]);
         next.push({ name: expanded[i].name, url: result.url });
       }
+      setVisionMatches([]);
       setAssets(prev => [...prev, ...next]);
       setStatus('Imported ' + next.length + ' visual(s). PDF pages stay in their original order.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
+  const analyzeVisuals = async () => {
+    if (busy || !assets.length || !scenes.length) return;
+    setBusy(true); setError(''); setVisionMatches([]); setApproved(false);
+    try {
+      if (assets.length > 40) throw new Error('Gemini analysis supports up to 40 images at once. Analyze smaller batches.');
+      const thumbnails = [];
+      for (let i = 0; i < assets.length; i++) {
+        setStatus('Preparing image ' + (i + 1) + ' of ' + assets.length + ' for visual analysis…');
+        thumbnails.push({
+          index: i, name: assets[i].name, mimeType: 'image/jpeg',
+          data: await prepareVisionThumbnail(assets[i].url),
+        });
+      }
+      setStatus('Sending resized visual thumbnails to your selected Gemini API project…');
+      const response = await fetch('/api/studio/analyze-visuals', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scenes: scenes.map(s => ({ title: s.title, narration: s.narration, visualPrompt: s.visualPrompt })), assets: thumbnails }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || 'Visual analysis failed.');
+      setVisionMatches(result.matches as VisualSuggestion[]);
+      setStatus('Gemini suggested ' + result.matches.length + ' visual match(es). Review them before applying.');
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  };
+
+  const applyVisionMatches = () => {
+    const assigned = new Map<number, number>();
+    for (const match of [...visionMatches].sort((a, b) => b.confidence - a.confidence)) {
+      if (match.sceneIndex !== null && !assigned.has(match.sceneIndex)) {
+        assigned.set(match.sceneIndex, match.assetIndex);
+      }
+    }
+    if (!assigned.size) { setError('No confident scene assignments were returned.'); return; }
+    setScenes(previous => previous.map((scene, i) => assigned.has(i)
+      ? { ...scene, visualIndex: assigned.get(i)!, imageUrl: '' } : scene));
+    setApproved(false);
+    setStatus('Applied ' + assigned.size + ' image-to-scene matches. Check remaining scenes in the storyboard.');
+    setVisionMatches([]);
+  };
+
   const addSounds = async (incoming: FileList | null, kind: 'bgm' | 'sfx') => {
     if (!incoming?.length || busy) return;
     setBusy(true); setApproved(false); setError('');
@@ -373,6 +437,23 @@ export default function StudioPage() {
           </Section>
 
           <Section number="3" title="Import the visuals" description="Gamma PDFs, ChatGPT/Gemini PDFs, or separate PNG/JPG/WebP images. PDF pages render locally and become ordered scenes.">
+            <div className="mb-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><p className="font-medium text-cyan-200">Optional AI Visual Inspector · experimental</p>
+                  <p className="mt-1 text-xs text-slate-400">Uses a Gemini API free-tier-eligible vision model. Only starts on your click; resized images and scene text are sent to Google. Needs your own Gemini API key in .env.local. Free-tier limits vary.</p></div>
+                <button onClick={() => void analyzeVisuals()} disabled={busy || !scenes.length || !assets.length} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-sm font-medium text-cyan-200 disabled:opacity-40">Inspect &amp; match visuals</button>
+              </div>
+              {visionMatches.length > 0 && <div className="mt-3 border-t border-white/10 pt-3">
+                <p className="mb-2 text-sm text-white">AI suggestions — review before changing your scene assignments:</p>
+                <div className="max-h-52 overflow-y-auto space-y-2">
+                  {visionMatches.map(m => <p key={m.assetIndex} className="text-xs text-slate-300">
+                    <span className="font-medium text-cyan-300">Image {m.assetIndex + 1} → {m.sceneIndex === null ? 'Unmatched' : 'Scene ' + (m.sceneIndex + 1)}</span>
+                    {' · '}{m.description} ({Math.round(m.confidence * 100)}% confidence) · {m.reason}
+                  </p>)}
+                </div>
+                <button onClick={applyVisionMatches} disabled={busy} className="mt-3 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold">Apply reviewed suggestions</button>
+              </div>}
+            </div>
             <div className="mb-4 flex flex-wrap items-center gap-3">
               <button disabled={!scenes.length} onClick={async () => { try { await navigator.clipboard.writeText(scenes.map((scene, i) => String(i + 1) + ". " + scene.visualPrompt).join("\n\n")); setStatus("Scene illustration prompts copied. Generate the images in ChatGPT or Gemini, then import them below."); } catch { setError("Unable to copy visual prompts; see the editable prompt for each scene in the scene panel."); } }} className="rounded-xl border border-indigo-400/50 px-4 py-2.5 text-sm text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-40">Copy all illustration prompts</button>
               <span className="text-xs text-slate-400">Use the scene prompts for consistent AI artwork.</span>
