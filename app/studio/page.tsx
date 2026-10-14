@@ -224,6 +224,27 @@ export default function StudioPage() {
     }
   };
 
+  const regenerateSceneVoice = async (index: number) => {
+    if (busy || !scenes[index]) return;
+    setBusy(true); setApproved(false); setError('');
+    setStatus('Regenerating voice for scene ' + (index + 1) + '…');
+    try {
+      const response = await fetch('/api/studio/voice', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: scenes[index].narration, voice }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.url) throw new Error(String(result.error || 'Voice generation failed'));
+      const duration = await mediaDuration(result.url);
+      setScenes(previous => previous.map((item, i) => i === index
+        ? { ...item, audioUrl: result.url, duration: durationForNarrationFile(duration) } : item));
+      setSubtitleOverrides(null);
+      setStatus('Scene ' + (index + 1) + ' voice regenerated; all other narration kept.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally { setBusy(false); }
+  };
+
   const generateVoices = async () => {
     if (!scenes.length || busy) return;
     setBusy(true); setApproved(false); setError('');
@@ -430,6 +451,7 @@ export default function StudioPage() {
                         <p className="mt-1 line-clamp-2 text-xs text-slate-400">{scene.narration}</p>
                         <div className="mt-2 flex items-center gap-2">
                           <span className={'text-xs ' + (scene.audioUrl ? 'text-green-400' : 'text-amber-400')}>{scene.audioUrl ? '● Narration ready' : '○ Needs narration'}</span>
+                          <button disabled={busy} onClick={() => void regenerateSceneVoice(index)} className="text-xs text-indigo-300 underline disabled:opacity-40">{scene.audioUrl ? 'Regenerate voice' : 'Generate voice'}</button>
                           <label className="cursor-pointer text-xs text-indigo-300 underline">
                             Upload voice
                             <input type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" className="sr-only" onChange={e => { void addNarration(index, e.target.files?.[0]); e.currentTarget.value = ''; }} />
