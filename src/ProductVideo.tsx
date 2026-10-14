@@ -554,7 +554,7 @@ const VideoClipComponent: React.FC<VideoClipComponentProps> = ({
             return (
             <Audio 
                 src={audioSrc}
-              playbackRate={audioPlaybackRate}
+              playbackRate={clip.narrationPlaybackRate ?? audioPlaybackRate}
               startFrom={clip.audioStartTime ? Math.ceil(clip.audioStartTime * safeFps) : 0}
               volume={subtitleAudioVolume} // 字幕読み上げの音量を設定
             />
