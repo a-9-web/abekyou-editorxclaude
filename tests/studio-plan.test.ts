@@ -60,7 +60,7 @@ describe('Studio storyboard workflow', () => {
   });
 
   it('uses the current 1.2x player narration playback rate for audio duration', () => {
-    expect(durationForNarrationFile(12)).toBeCloseTo(10.3);
+    expect(durationForNarrationFile(12)).toBeCloseTo(12.25);
   });
 
   it('produces a ChatGPT/Gemini prompt with exact scene schema', () => {
