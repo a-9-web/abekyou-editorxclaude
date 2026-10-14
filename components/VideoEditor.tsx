@@ -52,6 +52,7 @@ interface VideoEditorProps {
   isSavingDraft?: boolean;
   videoUrl?: string | null; // 完成した動画のURL（オプション）
   initialSubtitles?: Subtitle[]; // 初期字幕データ（完成動画から読み込む場合）
+  returnPath?: string; // destination when leaving the editor
   bgmUrl?: string | null; // BGMのURL（外部から受け取る）
   bgmVolume?: number; // BGMの音量（外部から受け取る）
   onBgmUrlChange?: (url: string | null) => void; // BGM URLの変更ハンドラ
@@ -73,6 +74,7 @@ export function VideoEditor({
   isSavingDraft = false,
   videoUrl = null,
   initialSubtitles = [],
+  returnPath = '/',
   bgmUrl: externalBgmUrl = null, // 外部から受け取ったBGM URL
   bgmVolume: externalBgmVolume = 0.3, // 外部から受け取ったBGM音量
   onBgmUrlChange,
@@ -285,7 +287,7 @@ export function VideoEditor({
     
     // 字幕シーケンスが存在する場合は、自動的に字幕編集パネルを表示しない
     // （ユーザーが手動で選択する必要がある）
-  }, [initialSubtitles, videoUrl]);
+  }, [initialSubtitles]);
 
   // 外部から受け取ったBGM URLが変更されたときに内部状態を更新
   useEffect(() => {
@@ -1344,50 +1346,14 @@ export function VideoEditor({
     }
   }, []);
 
-  // videoUrlが変更された時に埋め込み字幕を無効化し、字幕ステートをクリア
+  // Switching between completed video and editable composition must never
+  // erase the user's subtitle timeline. Suppress only embedded HTML captions.
   useEffect(() => {
-    if (videoUrl) {
-      debug('[VideoEditor] videoUrlが変更されました、字幕をクリアして埋め込み字幕を無効化します');
-      
-      // 完成動画が読み込まれた場合、字幕ステートをクリア（動画に埋め込まれている字幕を使用）
-      setSubtitles([]);
-      initialSubtitlesRef.current = [];
-      setSelectedSubtitleIds([]);
-      setShowSubtitleEditor(false);
-      
-      if (videoRef.current) {
-        // 少し待ってから無効化（ビデオの読み込みを待つ）
-        const timer = setTimeout(() => {
-          disableEmbeddedSubtitles();
-        }, 100);
-        
-        // 定期的に無効化をチェック（念のため）
-        const intervalTimer = setInterval(() => {
-          if (videoRef.current && videoRef.current.textTracks && videoRef.current.textTracks.length > 0) {
-            for (let i = 0; i < videoRef.current.textTracks.length; i++) {
-              if (videoRef.current.textTracks[i].mode !== 'disabled') {
-                debug('[VideoEditor] 有効な字幕トラックを検出、再度無効化します');
-                disableEmbeddedSubtitles();
-                break;
-              }
-            }
-          }
-        }, 500); // 500msごとにチェック
-        
-        return () => {
-          clearTimeout(timer);
-          clearInterval(intervalTimer);
-        };
-      }
-    } else {
-      // videoUrlがクリアされた場合（下書き編集モードなど）、字幕をクリア
-      debug('[VideoEditor] videoUrlがクリアされました、字幕をクリアします');
-      setSubtitles([]);
-      initialSubtitlesRef.current = [];
-      setSelectedSubtitleIds([]);
-      setShowSubtitleEditor(false);
-    }
+    if (!videoUrl || !videoRef.current) return;
+    const timer = setTimeout(() => disableEmbeddedSubtitles(), 100);
+    return () => clearTimeout(timer);
   }, [videoUrl, disableEmbeddedSubtitles]);
+
 
   // 直近コミット済みのクリップ配列。ドラッグ中の mousemove クロージャからでも
   // 「1つ前の値」を正しく読むために使う。
@@ -1700,9 +1666,9 @@ export function VideoEditor({
       setShowExitConfirmDialog(true);
     } else {
       // 変更がない場合は直接トップに戻る
-      router.push('/');
+      router.push(returnPath);
     }
-  }, [hasUnsavedChanges, onSaveDraft, router]);
+  }, [hasUnsavedChanges, onSaveDraft, router, returnPath]);
   
   // 確認ダイアログで下書き保存を選択
   const handleSaveAndExit = useCallback(async () => {
@@ -1710,19 +1676,19 @@ export function VideoEditor({
       try {
         await onSaveDraft(subtitles); // 字幕データを渡す
         setShowExitConfirmDialog(false);
-        router.push('/');
+        router.push(returnPath);
       } catch (error) {
         logError('Failed to save draft:', error);
         alert(t('alert.draftSaveFailed'));
       }
     }
-  }, [onSaveDraft, router, subtitles]);
+  }, [onSaveDraft, router, subtitles, returnPath]);
   
   // 確認ダイアログで保存せずに戻るを選択
   const handleExitWithoutSaving = useCallback(() => {
     setShowExitConfirmDialog(false);
-    router.push('/');
-  }, [router]);
+    router.push(returnPath);
+  }, [router, returnPath]);
 
   // プレビュー内の字幕ドラッグ開始
   const handleSubtitlePreviewDragStart = useCallback((e: React.MouseEvent, subtitle: Subtitle) => {
