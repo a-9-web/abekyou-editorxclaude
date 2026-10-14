@@ -146,6 +146,31 @@ export default function StudioPage() {
   const seconds = clips.reduce((sum, clip) => sum + clip.duration, 0);
   const prompt = useMemo(() => directorPrompt(title, script, assets.length), [title, script, assets.length]);
 
+  const resetProject = () => {
+    if (busy) return;
+    if (!window.confirm('Reset this Studio project? This removes the saved script, scene plan, image assignments, voices, captions, music and preview from Studio. You cannot undo this action. The original uploaded files will remain on disk until normal cleanup.')) return;
+    try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* some browsers block storage */ }
+    useAppStore.getState().reset();
+    setTitle('My YouTube Story');
+    setScript('');
+    setScenes([]);
+    setAssets([]);
+    setSubtitleOverrides(null);
+    setDraggedAsset(null);
+    setVisionMatches([]);
+    setLastAppliedVision([]);
+    setSfxLibrary([]);
+    setBgmUrl('');
+    setBgmVolume(0.22);
+    setVoice('en-US-GuyNeural');
+    setVoiceSampleUrl('');
+    setDirectorJson('');
+    setShowSceneDetails(false);
+    setApproved(false);
+    setError('');
+    setStatus('New blank Studio project ready. Existing media files on disk are not deleted.');
+  };
+
   const createDraft = () => {
     try {
       const plan = draftFromScript(title, script);
@@ -417,7 +442,10 @@ export default function StudioPage() {
               ChatGPT Plus or Gemini directs the scenes through JSON. Your Windows PC assembles audio, visuals, motion, captions and the final MP4.
             </p>
           </div>
-          <a href="/" className="rounded-xl border border-white/15 px-4 py-2 text-sm hover:bg-white/10">Classic uploader</a>
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={resetProject} disabled={busy || !hydrated} className="rounded-xl border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-300 hover:bg-red-500/10 disabled:opacity-40" title="Clear script, scenes, asset assignments, generated audio references and music">Reset project</button>
+            <a href="/" className="rounded-xl border border-white/15 px-4 py-2 text-sm hover:bg-white/10">Classic uploader</a>
+          </div>
         </div>
         {error && <div role="alert" className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}<button onClick={() => setError('')} className="ml-4 underline">Dismiss</button></div>}
         {status && <div aria-live="polite" className="mb-5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-sm text-indigo-200">{busy ? 'Working · ' : ''}{status}</div>}
