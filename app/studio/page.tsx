@@ -65,6 +65,7 @@ export default function StudioPage() {
   const [bgmUrl, setBgmUrl] = useState('');
   const [bgmVolume, setBgmVolume] = useState(0.22);
   const [voice, setVoice] = useState('en-US-GuyNeural');
+  const [voiceSampleUrl, setVoiceSampleUrl] = useState('');
   const [directorJson, setDirectorJson] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -168,6 +169,28 @@ export default function StudioPage() {
       setStatus('Narration imported and scene ' + (index + 1) + ' synchronized.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
+  };
+
+  const testVoice = async () => {
+    if (busy) return;
+    setBusy(true); setError(''); setStatus('Testing Edge TTS with a short sample…');
+    try {
+      const response = await fetch('/api/studio/voice', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'Hello. This is a short narration test.', voice }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.url) {
+        throw new Error(String(result.error || 'Voice test failed. HTTP ' + response.status));
+      }
+      setVoiceSampleUrl(result.url);
+      setStatus('Voice test succeeded. Play the sample below, then generate all narration.');
+    } catch (err) {
+      setVoiceSampleUrl('');
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const generateVoices = async () => {
@@ -318,8 +341,10 @@ export default function StudioPage() {
                   {VOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>
+              <button onClick={() => void testVoice()} disabled={busy} className="rounded-xl border border-indigo-400/50 px-5 py-3 font-semibold text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-40">Test voice</button>
               <button onClick={() => void generateVoices()} disabled={!scenes.length || busy} className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold hover:bg-indigo-500 disabled:opacity-40">Generate all narration</button>
             </div>
+            {voiceSampleUrl && <audio controls src={voiceSampleUrl} className="mt-3 w-full max-w-md" aria-label="Test voice sample" />}
             <p className="mt-2 text-xs text-slate-500">Edge TTS uses Python and an Internet connection, but does not require a paid API. If unavailable, upload MP3/WAV recordings to individual scenes below.</p>
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
               <div>
