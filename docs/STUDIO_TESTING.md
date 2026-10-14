@@ -93,3 +93,28 @@ https://www.remotion.dev/docs/license/faq
 The Remotion Player acknowledgeRemotionLicense prop only hides that notice;
 it does not grant permission to use the library. Use it only after reviewing
 and acknowledging the applicable license.
+
+## October 14 user-test improvements
+- The original Abekyo editor plays narration at 1.2x, which noticeably changes
+  pace. Studio clips now explicitly render with narrationPlaybackRate: 1.0;
+  older Abekyo projects keep their previous playback behavior. Newly generated
+  Studio scene durations match the measured narration audio plus 0.25s.
+- Asset order: besides drag & drop and arrow controls, select a target number (#)
+  directly in the asset thumbnail to move an image from position 11 to 1 at once.
+- The editor and subtitles, karaoke caption presets, emotional speech JSON and
+  a new native Studio timeline still need additional development. They are not
+  done by the above changes.
+
+## Rendering failures: what a reference code means
+A message such as "Render failed. Reference: abc12345" is not a diagnosis.
+The /api/render endpoint logs the real error (Chromium, bundler, FFmpeg,
+local-file asset, codec, etc.) in the terminal running npm run dev, under a
+line of the form "[render:abc12345] render failed".
+
+To debug, reproduce once, then look for the matching reference in the local
+server terminal, and share the error and relevant stack (without credentials).
+The two old reference numbers cannot reveal their root causes without those
+server logs. They may be different renders of the same failure.
+
+Export has independent code paths from Next.js npm run build; a clean build and
+test suite do NOT imply Chromium/Remotion/FFmpeg has rendered a complete MP4.
