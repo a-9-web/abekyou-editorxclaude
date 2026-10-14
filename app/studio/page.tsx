@@ -463,13 +463,13 @@ export default function StudioPage() {
               <input disabled={busy} type="file" multiple accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={e => { void addVisuals(e.target.files); e.currentTarget.value = ''; }} />
             </label>
             {assets.length > 0 && <div className="mt-4">
-              <p className="mb-3 text-sm text-slate-300">{assets.length} imported visual(s). Drag thumbnails or use arrows to reorder; your scene-to-position mapping updates automatically.</p>
+              <p className="mb-3 text-sm text-slate-300">{assets.length} imported visual(s). Drag thumbnails, use arrows, or select a target position (#) to move any image in one step. Scene-to-position matching updates immediately.</p>
               <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-8">
                 {assets.map((asset, i) => <div key={asset.url + i}
                   draggable={!busy}
-                  onDragStart={() => setDraggedAsset(i)}
+                  onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(i)); setDraggedAsset(i); }}
                   onDragOver={event => event.preventDefault()}
-                  onDrop={event => { event.preventDefault(); if (draggedAsset !== null) moveAsset(draggedAsset, i); setDraggedAsset(null); }}
+                  onDrop={event => { event.preventDefault(); const data = Number(event.dataTransfer.getData('text/plain')); const from = draggedAsset ?? (Number.isInteger(data) ? data : null); if (from !== null) moveAsset(from, i); setDraggedAsset(null); }}
                   onDragEnd={() => setDraggedAsset(null)}
                   className="overflow-hidden rounded-lg border border-white/10 bg-black/30 cursor-grab">
                   <img src={asset.url} alt={asset.name} loading="lazy" draggable={false} className="aspect-video w-full object-cover" />
@@ -477,6 +477,7 @@ export default function StudioPage() {
                   <div className="flex justify-around border-t border-white/10 text-xs">
                     <button disabled={busy || i===0} onClick={() => moveAsset(i,i-1)} className="px-2 py-1.5 disabled:opacity-30" aria-label={'Move ' + asset.name + ' earlier'}>←</button>
                     <button disabled={busy || i===assets.length-1} onClick={() => moveAsset(i,i+1)} className="px-2 py-1.5 disabled:opacity-30" aria-label={'Move ' + asset.name + ' later'}>→</button>
+                    <label className="flex items-center gap-1 px-1 py-1 text-[10px] text-slate-300" title="Move image directly to any position">#<select aria-label={'Move ' + asset.name + ' to position'} disabled={busy} value={i} onChange={e => moveAsset(i,Number(e.target.value))} className="w-9 bg-[#252936] text-xs text-white">{assets.map((_, p) => <option key={p} value={p}>{p+1}</option>)}</select></label>
                     <button disabled={busy} onClick={() => removeAsset(i)} className="px-2 py-1.5 text-red-300" aria-label={'Remove ' + asset.name}>×</button>
                   </div>
                 </div>)}
