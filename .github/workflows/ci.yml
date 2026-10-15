@@ -65,6 +65,12 @@ jobs:
         if: always()
         run: npm test
 
+      - name: Edge word-stream Python syntax and CLI contract
+        if: always()
+        run: |
+          python3 -m py_compile scripts/edge_word_tts.py
+          python3 scripts/edge_word_tts.py --help > /dev/null
+
       - name: i18n key parity
         if: always()
         run: npm run i18n:check
