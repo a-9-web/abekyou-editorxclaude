@@ -529,105 +529,62 @@ export default function StudioPage() {
         {status && <div aria-live="polite" className="mb-5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-sm text-indigo-200">{busy ? 'Working · ' : ''}{status}</div>}
 
         <div className="space-y-6">
-          <Section number="1" title="Start with your script" description="This is your source of truth. Scene generation does not need a paid model API.">
-            <label className="mb-2 block text-sm text-slate-300">Project title</label>
-            <input value={title} onChange={e => { setTitle(e.target.value); setApproved(false); }} maxLength={150} className="mb-4 w-full rounded-xl border border-white/15 bg-black/30 p-3 text-white" />
-            <label className="mb-2 block text-sm text-slate-300">Video visual style
-              <select value={visualStyle} onChange={e => { setVisualStyle(e.target.value); setApproved(false); }} className="mt-2 block w-full rounded-xl border border-white/15 bg-[#252936] p-3 text-white">
-                <option value="stickman">2D stickman / illustrative storytelling</option>
-                <option value="documentary">Documentary / archival footage</option>
-                <option value="cinematic-realistic">Cinematic realistic / photography</option>
-                <option value="educational-graphics">Educational diagrams / motion graphics</option>
-                <option value="anime">Anime illustration</option>
-                <option value="custom">Custom visual direction</option>
-              </select>
-            </label>
-            {visualStyle === 'custom' && <input value={customStyle} onChange={e => setCustomStyle(e.target.value)} placeholder="e.g. monochrome paper-cut collage or minimalist business explainer" className="mb-3 w-full rounded-xl border border-white/15 bg-[#252936] p-3" />}
-            <label className="mb-2 block text-sm text-slate-300">Full narration script</label>
-            <textarea value={script} onChange={e => { setScript(e.target.value); setApproved(false); }} rows={9} maxLength={50000} placeholder="Paste the whole YouTube video script here…" className="w-full rounded-xl border border-white/15 bg-black/30 p-4 leading-relaxed text-white" />
-            <div className="mt-3 flex items-center justify-between gap-3">
-              <span className="text-xs text-slate-500">{script.trim().split(/\s+/).filter(Boolean).length} words</span>
-              <button disabled={!script.trim() || busy} onClick={createDraft} className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold hover:bg-indigo-500 disabled:opacity-40">Create automatic draft scenes</button>
-            </div>
-          </Section>
-
-          <Section number="2" title="AI Director: ChatGPT Plus or Gemini" description="Copy a prepared director prompt, paste into your ChatGPT/Gemini chat, and import its JSON response. No API key or extra subscription.">
-            <div className="mb-4 flex flex-wrap gap-3">
-              <button disabled={!script.trim()} onClick={async () => { try { await navigator.clipboard.writeText(prompt); setStatus('AI Director prompt copied. Paste it into ChatGPT Plus or Gemini.'); } catch { setError('Clipboard unavailable. Copy the prompt from the box below.'); } }} className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold disabled:opacity-40">Copy AI Director prompt</button>
-              <a target="_blank" rel="noopener noreferrer" href="https://chatgpt.com/" className="rounded-xl border border-white/20 px-4 py-3 hover:bg-white/10">Open ChatGPT ↗</a>
-              <a target="_blank" rel="noopener noreferrer" href="https://gemini.google.com/app" className="rounded-xl border border-white/20 px-4 py-3 hover:bg-white/10">Open Gemini ↗</a>
-            </div>
-            <details className="mb-4 text-sm text-slate-400"><summary className="cursor-pointer">Show the director prompt</summary><textarea readOnly value={prompt} rows={6} className="mt-3 w-full rounded-xl border border-white/10 bg-black/20 p-3 text-xs" /></details>
-            <textarea value={directorJson} onChange={e => setDirectorJson(e.target.value)} rows={5} placeholder='Paste the JSON response here: {"title":"...","scenes":[...]}' className="w-full rounded-xl border border-white/15 bg-black/30 p-3 font-mono text-xs text-white" />
-            <button disabled={!directorJson.trim() || busy} onClick={importDirectorPlan} className="mt-3 rounded-xl border border-indigo-400/50 px-5 py-2.5 font-semibold text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-40">Import AI scene plan</button>
-          </Section>
-
-          <Section number="3" title="Import the visuals" description="Gamma PDFs, ChatGPT/Gemini PDFs, or separate PNG/JPG/WebP images. PDF pages render locally and become ordered scenes.">
-            <div className="mb-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><p className="font-medium text-cyan-200">Optional AI Visual Inspector · experimental</p>
-                  <p className="mt-1 text-xs text-slate-400">Uses a Gemini API free-tier-eligible vision model. Only starts on your click; resized images and scene text are sent to Google. Needs your own Gemini API key in .env.local. Free-tier limits vary.</p></div>
-                <button onClick={() => void analyzeVisuals()} disabled={busy || !scenes.length || !assets.length} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-sm font-medium text-cyan-200 disabled:opacity-40">Inspect &amp; match visuals</button>
-              </div>
-              {lastAppliedVision.length > 0 && <p role="status" className="mt-3 rounded-lg border border-green-500/20 bg-green-500/10 p-2 text-xs text-green-200">AI matches applied to {lastAppliedVision.length} scene(s). Scroll to Scene Assembly to see assigned images; imported asset order stays unchanged.</p>}
-              {visionDirection.cuts.length > 0 && <div className="mt-3 rounded-lg border border-cyan-400/20 bg-cyan-500/5 p-3 text-xs"><p className="font-semibold text-cyan-200">AI suggested attention / continuity boundaries (review only)</p>{visionDirection.cuts.map((cut,i) => <p key={i} className="mt-1 text-slate-300">Scene {cut.sceneIndex + 1} · after “{cut.after}” · {cut.kind} — {cut.why}</p>)}<p className="mt-2 text-slate-400">Cuts are not applied automatically: narration and captions must be resynchronized before splitting a clip.</p></div>}
-              {visionDirection.needs.length > 0 && <div className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3">
-                <p className="font-semibold text-sm text-amber-200">Additional visual work recommended (not generated by this API)</p>
-                <div className="mt-2 space-y-2">
-                  {visionDirection.needs.map((need, i) => <div key={i} className="text-xs text-slate-300">
-                    <strong className="text-amber-100">Scene {need.sceneIndex + 1} · {need.kind}</strong>
-                    {need.referenceAssetIndex !== null ? ' · based on asset ' + (need.referenceAssetIndex + 1) : ''}
-                    <p>{need.why}</p>
-                    <p className="mt-1 whitespace-pre-wrap text-slate-200">{need.prompt}</p>
-                  </div>)}
+          <Section number="1" title="Start with Script & Style" description="One source script, one visual identity, and a batch size that counts ALL generated base and micro-variation frames.">
+            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(260px,330px)]">
+              <div className="min-w-0">
+                <label className="mb-2 block text-sm text-slate-300" htmlFor="studio-project-title">Project title</label>
+                <input id="studio-project-title" value={title} onChange={e => { setTitle(e.target.value); setApproved(false); }} maxLength={150} className="mb-4 w-full rounded-xl border border-white/15 bg-black/30 p-3 text-white" />
+                <label className="mb-2 block text-sm text-slate-300" htmlFor="studio-script">Full narration script</label>
+                <textarea id="studio-script" value={script} onChange={e => { setScript(e.target.value); setApproved(false); }} rows={11} maxLength={50000} placeholder="Paste the whole YouTube script here. Asset and direction prompts update automatically…" className="w-full rounded-xl border border-white/15 bg-black/30 p-4 leading-relaxed text-white" />
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+                  <span className="text-xs text-slate-400">{script.trim().split(/\s+/).filter(Boolean).length} words · Original narration stays editable</span>
+                  <button disabled={!script.trim() || busy} onClick={createDraft} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold disabled:opacity-40">Create automatic draft scenes</button>
                 </div>
-                <button onClick={() => void navigator.clipboard.writeText(visionDirection.needs.map(n => 'Scene ' + (n.sceneIndex + 1) + ' [' + n.kind + ']: ' + n.prompt).join('\n\n')).then(() => setStatus('Missing/variation asset prompts copied.')).catch(() => setError('Clipboard not available.'))} className="mt-3 rounded-lg border border-amber-400/40 px-3 py-2 text-xs">Copy required asset prompts</button>
-              </div>}
-              {(visionMatches.length > 0 || visionDirection.cues.length > 0) && <div className="mt-3 border-t border-white/10 pt-3">
-                <p className="mb-2 text-sm text-white">AI suggestions — review camera beats and asset matches before applying:</p>
-                <div className="max-h-52 overflow-y-auto space-y-2">
-                  {visionMatches.map(m => <p key={m.assetIndex} className="text-xs text-slate-300">
-                    <span className="font-medium text-cyan-300">Image {m.assetIndex + 1} → {m.sceneIndex === null ? 'Unmatched' : 'Scene ' + (m.sceneIndex + 1)}</span>
-                    {' · '}{m.description} ({Math.round(m.confidence * 100)}% confidence) · {m.reason}
-                  </p>)}
-                </div>
-                {visionDirection.cues.length > 0 && <p className="mt-3 text-xs text-cyan-200">Additional animated beats: {visionDirection.cues.map(cue => 'Scene ' + (cue.sceneIndex + 1) + ' ' + cue.kind + ' ' + cue.focus + ' (' + Math.round(cue.start * 100) + '–' + Math.round(cue.end * 100) + '%)').join(' · ')}</p>}
-                <button onClick={applyVisionMatches} disabled={busy} className="mt-3 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold">Apply image matches &amp; timed highlights</button>
-              </div>}
-            </div>
-            <div className="mb-4 flex flex-wrap items-center gap-3">
-              <button disabled={!scenes.length} onClick={async () => { try { await navigator.clipboard.writeText(scenes.map((scene, i) => String(i + 1) + ". " + scene.visualPrompt).join("\n\n")); setStatus("Scene illustration prompts copied. Generate the images in ChatGPT or Gemini, then import them below."); } catch { setError("Unable to copy visual prompts; see the editable prompt for each scene in the scene panel."); } }} className="rounded-xl border border-indigo-400/50 px-4 py-2.5 text-sm text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-40">Copy all illustration prompts</button>
-              <span className="text-xs text-slate-400">Use the scene prompts for consistent AI artwork.</span>
-            </div>
-            <label className="block cursor-pointer rounded-xl border-2 border-dashed border-indigo-500/30 bg-indigo-500/5 p-6 text-center hover:bg-indigo-500/10">
-              <span className="font-semibold text-indigo-200">Choose PDFs or images (multiple supported)</span>
-              <input disabled={busy} type="file" multiple accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={e => { void addVisuals(e.target.files); e.currentTarget.value = ''; }} />
-            </label>
-            {assets.length > 0 && <div className="mt-4">
-              <p className="mb-3 text-sm text-slate-300">{assets.length} imported visual(s). Drag thumbnails, use arrows, or select a target position (#) to move any image in one step. Scene-to-position matching updates immediately.</p>
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-8">
-                {assets.map((asset, i) => <div key={asset.url + i}
-                  draggable={!busy}
-                  onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(i)); setDraggedAsset(i); }}
-                  onDragOver={event => event.preventDefault()}
-                  onDrop={event => { event.preventDefault(); const data = Number(event.dataTransfer.getData('text/plain')); const from = draggedAsset ?? (Number.isInteger(data) ? data : null); if (from !== null) moveAsset(from, i); setDraggedAsset(null); }}
-                  onDragEnd={() => setDraggedAsset(null)}
-                  className="overflow-hidden rounded-lg border border-white/10 bg-black/30 cursor-grab">
-                  <img src={asset.url} alt={asset.name} loading="lazy" draggable={false} className="aspect-video w-full object-cover" />
-                  <p title={asset.name} className="truncate px-2 py-1 text-[10px] text-slate-400">{i + 1}. {asset.name}</p>
-                  <div className="flex justify-around border-t border-white/10 text-xs">
-                    <button disabled={busy || i===0} onClick={() => moveAsset(i,i-1)} className="px-2 py-1.5 disabled:opacity-30" aria-label={'Move ' + asset.name + ' earlier'}>←</button>
-                    <button disabled={busy || i===assets.length-1} onClick={() => moveAsset(i,i+1)} className="px-2 py-1.5 disabled:opacity-30" aria-label={'Move ' + asset.name + ' later'}>→</button>
-                    <label className="flex items-center gap-1 px-1 py-1 text-[10px] text-slate-300" title="Move image directly to any position">#<select aria-label={'Move ' + asset.name + ' to position'} disabled={busy} value={i} onChange={e => moveAsset(i,Number(e.target.value))} className="w-9 bg-[#252936] text-xs text-white">{assets.map((_, p) => <option key={p} value={p}>{p+1}</option>)}</select></label>
-                    <button disabled={busy} onClick={() => removeAsset(i)} className="px-2 py-1.5 text-red-300" aria-label={'Remove ' + asset.name}>×</button>
-                  </div>
-                </div>)}
               </div>
-            </div>}
-            <p className="mt-3 text-xs text-slate-500">AI image generation still happens in ChatGPT/Gemini or Gamma; save the images/PDF and import them here. This app does not remotely control your ChatGPT account.</p>
+              <aside className="space-y-5 rounded-xl border border-indigo-400/20 bg-indigo-500/5 p-4" aria-label="Global production settings">
+                <div>
+                  <label className="block text-sm font-semibold text-slate-200" htmlFor="studio-visual-style">Visual style</label>
+                  <select id="studio-visual-style" value={normalizeVisualStyle(visualStyle)}
+                    onChange={e => { setVisualStyle(e.target.value as VisualStyleId); setApproved(false); }}
+                    className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-sm text-white">
+                    {VISUAL_STYLE_OPTIONS.map(option => <option value={option.id} key={option.id}>{option.label}</option>)}
+                  </select>
+                  {normalizeVisualStyle(visualStyle) === 'custom' && <label className="mt-3 block text-xs text-slate-300" htmlFor="studio-custom-style">
+                    Custom visual rules
+                    <textarea id="studio-custom-style" value={customStyle} onChange={e => { setCustomStyle(e.target.value); setApproved(false); }} rows={5}
+                      placeholder="Describe lens, palette, recurring characters, subject references, lighting, artistic medium, textures and continuity rules."
+                      className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-sm text-white" />
+                  </label>}
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-slate-200" htmlFor="studio-batch-size">Scene batch size</label>
+                  <select id="studio-batch-size" value={batchSize === 'all' ? 'all' : [10,20,25,30,40].includes(batchSize) ? String(batchSize) : 'custom'}
+                    onChange={e => { const next = e.target.value; setBatchSize(next === 'custom' ? normalizeBatchSize(customBatchInput) : normalizeBatchSize(next)); }}
+                    className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-sm text-white">
+                    {[10,20,25,30,40].map(n => <option key={n} value={n}>{n} visuals</option>)}
+                    <option value="all">All visuals</option>
+                    <option value="custom">Custom number…</option>
+                  </select>
+                  {(typeof batchSize === 'number' && ![10,20,25,30,40].includes(batchSize)) && <label className="mt-3 block text-xs text-slate-300" htmlFor="studio-custom-batch">
+                    Custom images per batch (1–1000)
+                    <input id="studio-custom-batch" inputMode="numeric" type="number" min="1" max="1000" step="1" value={customBatchInput}
+                      onChange={e => {
+                        const entered = e.target.value;
+                        setCustomBatchInput(entered);
+                        if (/^[1-9]\d{0,3}$/.test(entered) && Number(entered) <= 1000) setBatchSize(Number(entered));
+                      }}
+                      className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-white" />
+                  </label>}
+                  <p className="mt-3 text-xs leading-relaxed text-slate-400">
+                    Includes new base images AND physical sub-scene variations. Camera zooms or highlights that reuse artwork do not count.
+                    These settings immediately update both prompts below.
+                  </p>
+                </div>
+              </aside>
+            </div>
           </Section>
 
-          <Section number="4" title="Narration, music and sound" description="Create voice for every scene with optional Edge TTS, or upload your own recordings. Sound effects are matched by filenames to the AI plan.">
+          <Section number="2" title="Production Voiceover" description="Generate, audition, or import narration and music. Scenes can be drafted in Section 1 or refined later in Direction Engine.">
             <div className="flex flex-wrap items-end gap-3">
               <label className="flex-1 text-sm text-slate-300">Narrator voice
                 <select value={voice} onChange={e => setVoice(e.target.value)} className="mt-2 block w-full rounded-xl border border-white/15 bg-[#222633] p-3 text-white">
@@ -682,7 +639,111 @@ export default function StudioPage() {
             </div>
           </Section>
 
-          <Section number="5" title="Automatic scene assembly" description="AI-selected visuals, motion, captions, scene timings and sound cues. Edit only what you want to change.">
+          <Section number="3" title="Asset Generation" description="Copy a continuity-locked image/slide generation prompt, produce batches externally, then import your actual images or Gamma PDF pages.">
+            <div className="mb-5 rounded-xl border border-indigo-400/20 bg-indigo-500/5 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <h3 className="font-semibold text-indigo-100">Master Asset Generation Instructions</h3>
+                  <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
+                    Canonical visual bible, all indexed base and physical micro-variation shots,
+                    exact narration beats, image continuity and 16:9 slide/export rules.
+                    A batch includes {batchSize === 'all' ? 'all required visuals' : batchSize + ' visuals'} in total.
+                  </p>
+                </div>
+                <CopyPromptButton value={assetPrompt} label="Copy Master Asset Prompt" disabled={!script.trim()} onError={setError} />
+              </div>
+              <details className="mt-3 text-sm text-slate-300">
+                <summary className="cursor-pointer text-indigo-200">Preview complete asset prompt</summary>
+                <textarea readOnly value={assetPrompt} aria-label="Master asset prompt preview" rows={12}
+                  className="mt-3 w-full rounded-lg border border-white/15 bg-black/20 p-3 font-mono text-xs text-slate-200" />
+              </details>
+              <p className="mt-2 text-xs text-slate-500">External AI tools may generate fewer actual images than requested. Reuse the exact locked bible and continue global numbering in later batches.</p>
+            </div>
+            <label className="block cursor-pointer rounded-xl border-2 border-dashed border-indigo-500/30 bg-indigo-500/5 p-6 text-center hover:bg-indigo-500/10">
+              <span className="font-semibold text-indigo-200">Choose PDFs or images (multiple supported)</span>
+              <input disabled={busy} type="file" multiple accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={e => { void addVisuals(e.target.files); e.currentTarget.value = ''; }} />
+            </label>
+            {assets.length > 0 && <div className="mt-4">
+              <p className="mb-3 text-sm text-slate-300">{assets.length} imported visual(s). Drag thumbnails, use arrows, or select a target position (#) to move any image in one step. Scene-to-position matching updates immediately.</p>
+              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-8">
+                {assets.map((asset, i) => <div key={asset.url + i}
+                  draggable={!busy}
+                  onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(i)); setDraggedAsset(i); }}
+                  onDragOver={event => event.preventDefault()}
+                  onDrop={event => { event.preventDefault(); const data = Number(event.dataTransfer.getData('text/plain')); const from = draggedAsset ?? (Number.isInteger(data) ? data : null); if (from !== null) moveAsset(from, i); setDraggedAsset(null); }}
+                  onDragEnd={() => setDraggedAsset(null)}
+                  className="overflow-hidden rounded-lg border border-white/10 bg-black/30 cursor-grab">
+                  <img src={asset.url} alt={asset.name} loading="lazy" draggable={false} className="aspect-video w-full object-cover" />
+                  <p title={asset.name} className="truncate px-2 py-1 text-[10px] text-slate-400">{i + 1}. {asset.name}</p>
+                  <div className="flex justify-around border-t border-white/10 text-xs">
+                    <button disabled={busy || i===0} onClick={() => moveAsset(i,i-1)} className="px-2 py-1.5 disabled:opacity-30" aria-label={'Move ' + asset.name + ' earlier'}>←</button>
+                    <button disabled={busy || i===assets.length-1} onClick={() => moveAsset(i,i+1)} className="px-2 py-1.5 disabled:opacity-30" aria-label={'Move ' + asset.name + ' later'}>→</button>
+                    <label className="flex items-center gap-1 px-1 py-1 text-[10px] text-slate-300" title="Move image directly to any position">#<select aria-label={'Move ' + asset.name + ' to position'} disabled={busy} value={i} onChange={e => moveAsset(i,Number(e.target.value))} className="w-9 bg-[#252936] text-xs text-white">{assets.map((_, p) => <option key={p} value={p}>{p+1}</option>)}</select></label>
+                    <button disabled={busy} onClick={() => removeAsset(i)} className="px-2 py-1.5 text-red-300" aria-label={'Remove ' + asset.name}>×</button>
+                  </div>
+                </div>)}
+              </div>
+            </div>}
+            <p className="mt-3 text-xs text-slate-500">AI image generation still happens in ChatGPT/Gemini or Gamma; save the images/PDF and import them here. This app does not remotely control your ChatGPT account.</p>
+          </Section>
+
+          <Section number="4" title="Direction Engine" description="Create software-compatible professional editorial JSON; inspect actual visuals, approve mapping and apply supported camera beats.">
+            <div className="mb-4 rounded-xl border border-indigo-400/20 bg-indigo-500/5 p-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <CopyPromptButton value={proPrompt} label="Copy Pro Direction Prompt" disabled={!script.trim()} onError={setError} />
+                <a target="_blank" rel="noopener noreferrer" href="https://chatgpt.com/" className="rounded-xl border border-white/20 px-4 py-2.5 text-sm hover:bg-white/10">Open ChatGPT ↗</a>
+                <a target="_blank" rel="noopener noreferrer" href="https://gemini.google.com/app" className="rounded-xl border border-white/20 px-4 py-2.5 text-sm hover:bg-white/10">Open Gemini ↗</a>
+              </div>
+              <p className="mt-3 text-xs text-slate-400">Uses your chosen visual style and image batch size. Produces strict, importable Studio JSON with scene/sub-scene indices, exact narration and editorial cues.</p>
+              <details className="mt-3 text-sm text-slate-300">
+                <summary className="cursor-pointer text-indigo-200">Preview complete Pro Direction prompt</summary>
+                <textarea readOnly value={proPrompt} aria-label="Pro Direction prompt preview" rows={12}
+                  className="mt-3 w-full rounded-lg border border-white/15 bg-black/20 p-3 font-mono text-xs text-slate-200" />
+              </details>
+            </div>
+            <label className="mb-2 block text-sm text-slate-200" htmlFor="studio-director-json">Final director JSON from ChatGPT/Gemini</label>
+            <textarea id="studio-director-json" value={directorJson} onChange={e => setDirectorJson(e.target.value)} rows={6}
+              placeholder='Paste the complete director JSON response: {"title":"...","scenes":[...]}'
+              className="w-full rounded-xl border border-white/15 bg-black/30 p-3 font-mono text-xs text-white" />
+            <div className="mt-3 mb-5 flex flex-wrap gap-3">
+              <button disabled={!directorJson.trim() || busy} onClick={importDirectorPlan} className="rounded-xl border border-indigo-400/50 px-5 py-2.5 text-sm font-semibold text-indigo-200 disabled:opacity-40">Import AI scene plan</button>
+              <CopyPromptButton value={directorJson} label="Copy JSON Plan" disabled={!directorJson.trim()} onError={setError} />
+            </div>
+            <div className="mb-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><p className="font-medium text-cyan-200">Optional AI Visual Inspector · experimental</p>
+                  <p className="mt-1 text-xs text-slate-400">Uses a Gemini API free-tier-eligible vision model. Only starts on your click; resized images and scene text are sent to Google. Needs your own Gemini API key in .env.local. Free-tier limits vary.</p></div>
+                <button onClick={() => void analyzeVisuals()} disabled={busy || !scenes.length || !assets.length} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-sm font-medium text-cyan-200 disabled:opacity-40">Inspect &amp; match visuals</button>
+              </div>
+              {lastAppliedVision.length > 0 && <p role="status" className="mt-3 rounded-lg border border-green-500/20 bg-green-500/10 p-2 text-xs text-green-200">AI matches applied to {lastAppliedVision.length} scene(s). Scroll to Scene Assembly to see assigned images; imported asset order stays unchanged.</p>}
+              {visionDirection.cuts.length > 0 && <div className="mt-3 rounded-lg border border-cyan-400/20 bg-cyan-500/5 p-3 text-xs"><p className="font-semibold text-cyan-200">AI suggested attention / continuity boundaries (review only)</p>{visionDirection.cuts.map((cut,i) => <p key={i} className="mt-1 text-slate-300">Scene {cut.sceneIndex + 1} · after “{cut.after}” · {cut.kind} — {cut.why}</p>)}<p className="mt-2 text-slate-400">Cuts are not applied automatically: narration and captions must be resynchronized before splitting a clip.</p></div>}
+              {visionDirection.needs.length > 0 && <div className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3">
+                <p className="font-semibold text-sm text-amber-200">Additional visual work recommended (not generated by this API)</p>
+                <div className="mt-2 space-y-2">
+                  {visionDirection.needs.map((need, i) => <div key={i} className="text-xs text-slate-300">
+                    <strong className="text-amber-100">Scene {need.sceneIndex + 1} · {need.kind}</strong>
+                    {need.referenceAssetIndex !== null ? ' · based on asset ' + (need.referenceAssetIndex + 1) : ''}
+                    <p>{need.why}</p>
+                    <p className="mt-1 whitespace-pre-wrap text-slate-200">{need.prompt}</p>
+                  </div>)}
+                </div>
+                <CopyPromptButton value={assetPrompt + '\n\nADDITIONAL REVIEWED VARIATION REQUESTS:\n' + visionDirection.needs.map(n => 'Scene ' + (n.sceneIndex + 1) + ' [' + n.kind + ']: ' + n.prompt).join('\n\n')} label="Copy Required Asset Prompts" onError={setError} className="mt-3" />
+              </div>}
+              {(visionMatches.length > 0 || visionDirection.cues.length > 0) && <div className="mt-3 border-t border-white/10 pt-3">
+                <p className="mb-2 text-sm text-white">AI suggestions — review camera beats and asset matches before applying:</p>
+                <div className="max-h-52 overflow-y-auto space-y-2">
+                  {visionMatches.map(m => <p key={m.assetIndex} className="text-xs text-slate-300">
+                    <span className="font-medium text-cyan-300">Image {m.assetIndex + 1} → {m.sceneIndex === null ? 'Unmatched' : 'Scene ' + (m.sceneIndex + 1)}</span>
+                    {' · '}{m.description} ({Math.round(m.confidence * 100)}% confidence) · {m.reason}
+                  </p>)}
+                </div>
+                {visionDirection.cues.length > 0 && <p className="mt-3 text-xs text-cyan-200">Additional animated beats: {visionDirection.cues.map(cue => 'Scene ' + (cue.sceneIndex + 1) + ' ' + cue.kind + ' ' + cue.focus + ' (' + Math.round(cue.start * 100) + '–' + Math.round(cue.end * 100) + '%)').join(' · ')}</p>}
+                <button onClick={applyVisionMatches} disabled={busy} className="mt-3 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold">Apply image matches &amp; timed highlights</button>
+              </div>}
+            </div>
+          </Section>
+
+          <Section number="5" title="Scene Assembly" description="AI-selected visuals, motion, captions, scene timings and sound cues. Edit only what you want to change.">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm">
               <span>{scenes.length} scenes · {seconds.toFixed(1)} seconds · {unmatched} missing visuals · {unvoiced} missing voices{missingSfx > 0 ? ' · ' + missingSfx + ' unmatched SFX cues' : ''}</span>
               <button onClick={() => setShowSceneDetails(v => !v)} className="rounded-lg border border-white/15 px-4 py-2 hover:bg-white/10">{showSceneDetails ? 'Compact view' : 'Edit scenes'}</button>
@@ -735,7 +796,7 @@ export default function StudioPage() {
               </div>}
           </Section>
 
-          <Section number="6" title="Preview, approve, export" description="The live preview uses the same Remotion composition as the MP4 renderer. Nothing is exported automatically.">
+          <Section number="6" title="Final Review & Export" description="The live preview uses the same Remotion composition as the MP4 renderer. Nothing is exported automatically.">
             <label className="mb-4 flex items-center gap-3 text-sm text-slate-300">Active spoken-word color
               <input type="color" value={subtitleAccentColor} onChange={e => setSubtitleAccentColor(e.target.value)} aria-label="Subtitle accent color" className="h-9 w-12 cursor-pointer rounded border border-white/20 bg-transparent" />
               <span className="text-xs text-slate-400">Visible with Edge-TTS word-aligned captions</span>
