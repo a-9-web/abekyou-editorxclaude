@@ -115,7 +115,7 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, 
           isLast={index === clips.length - 1}
           productName={productName}
           tempo={tempo}
-          audioPlaybackRate={audioPlaybackRate}
+          audioPlaybackRate={clip.narrationPlaybackRate ?? 1.0}
           audioEnabled={audioEnabled}
           imageEffect={imageEffect}
           subtitleAudioVolume={subtitleAudioVolume}
@@ -558,7 +558,7 @@ const VideoClipComponent: React.FC<VideoClipComponentProps> = ({
             return (
             <Audio 
                 src={audioSrc}
-              playbackRate={clip.narrationPlaybackRate ?? 1.0}
+              playbackRate={audioPlaybackRate}
               startFrom={clip.audioStartTime ? Math.ceil(clip.audioStartTime * safeFps) : 0}
               volume={subtitleAudioVolume} // 字幕読み上げの音量を設定
             />
