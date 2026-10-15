@@ -80,13 +80,14 @@ export interface MediaRef {
  * can be reported against the exact field that caused them.
  */
 export function collectMediaRefs(project: {
-  clips: ReadonlyArray<{ imageUrl?: string | null; audioUrl?: string }>;
+  clips: ReadonlyArray<{ imageUrl?: string | null; audioUrl?: string; sfxUrl?: string | null }>;
   bgmUrl?: string | null;
 }): MediaRef[] {
   const refs: MediaRef[] = [];
   project.clips.forEach((clip, i) => {
     if (clip.imageUrl) refs.push({ path: `clips[${i}].imageUrl`, url: clip.imageUrl });
     if (clip.audioUrl) refs.push({ path: `clips[${i}].audioUrl`, url: clip.audioUrl });
+    if (clip.sfxUrl) refs.push({ path: `clips[${i}].sfxUrl`, url: clip.sfxUrl });
   });
   if (project.bgmUrl) refs.push({ path: 'bgmUrl', url: project.bgmUrl });
   return refs;
