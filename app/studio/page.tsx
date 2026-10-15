@@ -80,6 +80,11 @@ export default function StudioPage() {
   const [bgmVolume, setBgmVolume] = useState(0.22);
   const [voice, setVoice] = useState('en-US-GuyNeural');
   const [voiceSampleUrl, setVoiceSampleUrl] = useState('');
+  const [geminiVoiceSampleUrl, setGeminiVoiceSampleUrl] = useState('');
+  const [geminiVoiceModel, setGeminiVoiceModel] = useState('gemini-3.8-flash-tts');
+  const [geminiVoiceName, setGeminiVoiceName] = useState('Kore');
+  const [geminiVoiceStyle, setGeminiVoiceStyle] = useState('Calm, warm, conversational storyteller. Thoughtful pauses; natural breath and subtle emotional emphasis, not an announcer.');
+  const [voiceTestText, setVoiceTestText] = useState('');
   const [directorJson, setDirectorJson] = useState('');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -159,6 +164,8 @@ export default function StudioPage() {
     setBgmVolume(0.22);
     setVoice('en-US-GuyNeural');
     setVoiceSampleUrl('');
+    setGeminiVoiceSampleUrl('');
+    setVoiceTestText('');
     setDirectorJson('');
     setShowSceneDetails(false);
     setApproved(false);
@@ -316,7 +323,7 @@ export default function StudioPage() {
     try {
       const response = await fetch('/api/studio/voice', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: 'Hello. This is a short narration test.', voice }),
+        body: JSON.stringify({ text: (voiceTestText.trim() || scenes[0]?.narration || script || 'Hello. This is a short narration test.').slice(0, 400), voice }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.url) {
@@ -330,6 +337,25 @@ export default function StudioPage() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const auditionGeminiVoice = async () => {
+    if (busy) return;
+    setBusy(true); setError(''); setGeminiVoiceSampleUrl('');
+    setStatus('Requesting a short expressive TTS audition (uses your Gemini API free-tier quota)…');
+    try {
+      const text = (voiceTestText.trim() || scenes[0]?.narration || script ||
+        'One day, everything changed. It was a small decision, but it mattered.').slice(0, 400);
+      const response = await fetch('/api/studio/voice-gemini', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text, style: geminiVoiceStyle, voice: geminiVoiceName, model: geminiVoiceModel }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.url) throw new Error(String(result.error || 'Expressive voice sample failed.'));
+      setGeminiVoiceSampleUrl(result.url);
+      setStatus('Gemini sample ready. Audition both on the SAME sentence and compare with headphones before selecting a provider.');
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
   };
 
   const regenerateSceneVoice = async (index: number) => {
@@ -565,6 +591,30 @@ export default function StudioPage() {
             </div>
             {voiceSampleUrl && <audio controls src={voiceSampleUrl} className="mt-3 w-full max-w-md" aria-label="Test voice sample" />}
             <p className="mt-2 text-xs text-slate-500">Edge TTS uses Python and an Internet connection, but does not require a paid API. If unavailable, upload MP3/WAV recordings to individual scenes below.</p>
+            <div className="mt-5 rounded-xl border border-violet-400/20 bg-violet-500/5 p-4">
+              <p className="font-semibold text-violet-200">Expressive TTS audition · experimental (short sample only)</p>
+              <p className="mt-1 text-xs text-slate-400">Gemini 3.8 uses the same script but follows voice-direction metadata. Each new click calls Google's API using your key; listen and compare before deciding whether to use it for full videos.</p>
+              <label className="mt-3 block text-xs text-slate-300">Audition words (identical input for Edge and Gemini)
+                <textarea value={voiceTestText} onChange={e => setVoiceTestText(e.target.value)} rows={2} placeholder={scenes[0]?.narration?.slice(0, 180) || 'Enter a short narration test, or leave empty to use your first scene.'} maxLength={400} className="mt-1 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-sm text-white" />
+              </label>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="text-xs text-slate-300">Gemini model<select value={geminiVoiceModel} onChange={e => setGeminiVoiceModel(e.target.value)} className="mt-1 block w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-white">
+                  <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS (quality)</option>
+                  <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS (speed)</option>
+                </select></label>
+                <label className="text-xs text-slate-300">Voice<select value={geminiVoiceName} onChange={e => setGeminiVoiceName(e.target.value)} className="mt-1 block w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-white">
+                  {['Kore','Puck','Charon','Zephyr','Fenrir'].map(name => <option key={name} value={name}>{name}</option>)}
+                </select></label>
+              </div>
+              <label className="mt-3 block text-xs text-slate-300">Acting direction (not spoken aloud)
+                <input value={geminiVoiceStyle} maxLength={160} onChange={e => setGeminiVoiceStyle(e.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-sm text-white" />
+              </label>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button onClick={() => void auditionGeminiVoice()} disabled={busy} className="rounded-lg border border-violet-400/40 px-4 py-2 text-sm font-semibold text-violet-200 disabled:opacity-40">Generate Gemini sample (API call)</button>
+                {geminiVoiceSampleUrl && <audio src={geminiVoiceSampleUrl} controls className="max-w-full" aria-label="Gemini expressive TTS sample" />}
+              </div>
+              <p className="mt-2 text-xs text-slate-500">This is an A/B quality experiment, not yet an automatic full-narration provider. Do not paste API keys here.</p>
+            </div>
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
               <div>
                 <label className="block text-sm font-semibold">Background music (MP3/WAV)
