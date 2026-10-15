@@ -50,12 +50,16 @@ export async function POST(request: NextRequest) {
   if (input.assets.length < 1 || input.assets.length > 40 || input.scenes.length < 1 || input.scenes.length > 80) {
     return NextResponse.json({ error: 'Analyze 1–40 images against 1–80 scenes per request.' }, { status: 400 });
   }
+  // Keep the complete narration for typical 10-30-scene videos while capping
+  // total script tokens across very long projects. A fixed 380 chars would
+  // miss the latter half of many legitimate story scenes.
+  const narrationCap = Math.max(180, Math.min(1800, Math.floor(22000 / input.scenes.length)));
   const scenes: InputScene[] = [];
   for (const s of input.scenes) {
     if (!isRecord(s)) return NextResponse.json({ error: 'Invalid scene data.' }, { status: 400 });
     scenes.push({
       title: typeof s.title === 'string' ? s.title.slice(0, 100) : '',
-      narration: typeof s.narration === 'string' ? s.narration.slice(0, 380) : '',
+      narration: typeof s.narration === 'string' ? s.narration.slice(0, narrationCap) : '',
       visualPrompt: typeof s.visualPrompt === 'string' ? s.visualPrompt.slice(0, 160) : '',
       duration: typeof s.duration === 'number' && Number.isFinite(s.duration) ? Math.min(300, s.duration) : undefined,
     });
