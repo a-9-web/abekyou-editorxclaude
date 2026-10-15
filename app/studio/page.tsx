@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Player } from '@remotion/player';
 import { ProductVideo } from '@/src/ProductVideo';
 import { computeTotalFrames } from '@/src/timeline';
@@ -486,7 +487,7 @@ export default function StudioPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button onClick={resetProject} disabled={busy || !hydrated} className="rounded-xl border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-300 hover:bg-red-500/10 disabled:opacity-40" title="Clear script, scenes, asset assignments, generated audio references and music">Reset project</button>
-            <a href="/" className="rounded-xl border border-white/15 px-4 py-2 text-sm hover:bg-white/10">Classic uploader</a>
+            <Link href="/" className="rounded-xl border border-white/15 px-4 py-2 text-sm hover:bg-white/10">Classic uploader</Link>
           </div>
         </div>
         {error && <div role="alert" className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}<button onClick={() => setError('')} className="ml-4 underline">Dismiss</button></div>}
@@ -605,7 +606,7 @@ export default function StudioPage() {
             <p className="mt-2 text-xs text-slate-500">Edge TTS uses Python and an Internet connection, but does not require a paid API. If unavailable, upload MP3/WAV recordings to individual scenes below.</p>
             <div className="mt-5 rounded-xl border border-violet-400/20 bg-violet-500/5 p-4">
               <p className="font-semibold text-violet-200">Expressive TTS audition · experimental (short sample only)</p>
-              <p className="mt-1 text-xs text-slate-400">Gemini 3.8 uses the same script but follows voice-direction metadata. Each new click calls Google's API using your key; listen and compare before deciding whether to use it for full videos.</p>
+              <p className="mt-1 text-xs text-slate-400">Gemini 3.8 uses the same script but follows voice-direction metadata. Each new click calls Google&apos;s API using your key; listen and compare before deciding whether to use it for full videos.</p>
               <label className="mt-3 block text-xs text-slate-300">Audition words (identical input for Edge and Gemini)
                 <textarea value={voiceTestText} onChange={e => setVoiceTestText(e.target.value)} rows={2} placeholder={scenes[0]?.narration?.slice(0, 180) || 'Enter a short narration test, or leave empty to use your first scene.'} maxLength={400} className="mt-1 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-sm text-white" />
               </label>
