@@ -117,7 +117,7 @@ Abekyo-editor/
 │   ├── project-validate.test.ts # project validator rules + schema↔validator sync
 │   ├── project-validate-route.test.ts # POST /api/project/validate integration (incl. media policy)
 │   ├── timeline.test.ts         # frame-grid layout (cumulative boundary rounding)
-│   ├── timeline-audio-offset.test.ts # narration 1.2× rate ↔ audioStartTime conversion
+│   ├── timeline-audio-offset.test.ts # per-clip narration rate ↔ audioStartTime conversion
 │   ├── clips.test.ts            # clip array helpers (reindexing)
 │   ├── bgm.test.ts              # BGM trim maths (preview ↔ renderer parity)
 │   ├── store.test.ts            # Zustand app store (project data)
@@ -257,7 +257,7 @@ That's it — the app re-loads translations based on the `lang` cookie.
 ## Design notes
 
 - **No authentication shipped.** This editor is meant to be self-hosted behind whatever auth your stack already uses (reverse proxy, internal network, or wrapper app). The render and upload endpoints have rate limiting and concurrency caps, but no user identity. Do not expose `/api/upload` or `/api/render` to the public internet without putting auth in front.
-- **Narration plays at 1.2× speed.** The renderer plays each clip's narration audio at `NARRATION_PLAYBACK_RATE` (1.2), so a clip consumes its audio file ~20% faster than wall-clock, and `audioStartTime` is measured in the audio file's own timebase. When generating projects headlessly, set `duration = audioDurationSeconds / 1.2`.
+- **Narration playback follows each clip's own rate.** Set `narrationPlaybackRate` explicitly when a clip should play faster or slower; otherwise it plays at natural 1.0×. `audioStartTime` is measured in source-audio seconds, so timeline offsets are multiplied by that clip's rate. For an untrimmed narration file, use `duration = audioDurationSeconds / narrationPlaybackRate` (or the 1.0× default).
 - **Image and video clips, audio muted.** Each clip's primary asset is an image or short video (MP4 / MOV / WebM). Video clips render through Remotion's `<OffthreadVideo>`; their original audio track is muted because every clip already has its own narration channel. Trim happens by clip duration, not by source-video time range.
 - **BGM library ships empty.** Build a personal library via the upload button in the BGM settings panel (persisted to `localStorage`).
 - **Server-side rendering only.** Export goes through `/api/render` on your Next.js server; there is no browser-native MP4 encoding. Chrome Headless Shell is required (Remotion downloads it automatically on first export, ~90 MB).
