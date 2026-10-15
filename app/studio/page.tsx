@@ -31,6 +31,34 @@ const MOTIONS: SceneEffect[] = ['kenBurns', 'zoom', 'pan', 'zoomOut', 'pulse', '
 const TRANSITIONS: SceneTransition[] = ['none', 'fade', 'crossfade', 'slideLeft', 'slideRight', 'zoomIn', 'zoomOut'];
 const STORAGE_KEY = STUDIO_STORAGE_KEY;
 
+function mediaDuration(url: string): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const audio = new Audio();
+    const timeout = window.setTimeout(() => { audio.src = ''; reject(new Error('Audio metadata timed out.')); }, 15000);
+    audio.onloadedmetadata = () => {
+      window.clearTimeout(timeout);
+      const seconds = audio.duration;
+      audio.src = '';
+      Number.isFinite(seconds) && seconds > 0 ? resolve(seconds) : reject(new Error('Invalid audio duration.'));
+    };
+    audio.onerror = () => { window.clearTimeout(timeout); reject(new Error('Could not read the audio file.')); };
+    audio.preload = 'metadata';
+    audio.src = url;
+  });
+}
+function soundKey(name: string) { return name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function Section({ number, title, description, children }: { number: string; title: string; description: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-white/10 bg-[#161923] p-5 md:p-7">
+      <div className="mb-5 flex items-start gap-3">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/20 font-semibold text-indigo-300">{number}</div>
+        <div><h2 className="text-xl font-semibold text-white">{title}</h2><p className="mt-1 text-sm text-slate-400">{description}</p></div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 
 export default function StudioPage() {
   const router = useRouter();
