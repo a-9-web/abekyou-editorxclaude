@@ -1,6 +1,81 @@
 import type { Subtitle, VideoClip, ClipVisualCue } from '@/src/types';
 
 export const MAX_STUDIO_SCENES = 80;
+/** Keep below the Edge TTS route's hard limit so edits can be synthesized safely. */
+export const EDGE_TTS_MAX_SEGMENT_CHARS = 3000;
+
+/**
+ * Split at a sentence boundary near the budget where possible, then at a
+ * word boundary. Fall back to a Unicode-safe hard cut for unbroken strings.
+ * Only boundary whitespace is normalized; every spoken token is retained.
+ */
+export function splitNarrationForEdgeTts(text: string): string[] {
+  let remaining = text.trim();
+  if (!remaining) return [];
+  const result: string[] = [];
+  const max = EDGE_TTS_MAX_SEGMENT_CHARS;
+  while (remaining.length > max) {
+    const window = remaining.slice(0, max);
+    const earliest = Math.floor(max * 0.6);
+    let cut = -1;
+    const sentence = /[.!?。！？]["'”’)\]]*\s+/g;
+    for (const match of window.matchAll(sentence)) {
+      const boundary = match.index! + match[0].length;
+      if (boundary >= earliest) cut = boundary;
+    }
+    if (cut < 0) {
+      const whitespace = /\s+/g;
+      for (const match of window.matchAll(whitespace)) {
+        const boundary = match.index! + match[0].length;
+        if (boundary >= earliest) cut = boundary;
+      }
+    }
+    if (cut < 0) {
+      cut = max;
+      // Do not split a UTF-16 surrogate pair in the middle of a code point.
+      const last = remaining.charCodeAt(cut - 1);
+      const next = remaining.charCodeAt(cut);
+      if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) cut--;
+    }
+    const part = remaining.slice(0, cut).trim();
+    if (part) result.push(part);
+    remaining = remaining.slice(cut).trimStart();
+  }
+  if (remaining) result.push(remaining);
+  return result;
+}
+
+/**
+ * One Edge request corresponds to one StudioScene/MP3. Splitting a long scene
+ * keeps its base image and narrative order; fresh audio durations overwrite
+ * estimated lengths after synthesis. No pre-existing short scene is changed.
+ * Call this again immediately before voice generation to handle manual edits.
+ */
+export function splitStudioScenesForEdgeTts(scenes: StudioScene[]): StudioScene[] {
+  const expanded = scenes.flatMap((scene): StudioScene[] => {
+    const parts = splitNarrationForEdgeTts(scene.narration);
+    if (parts.length <= 1) return [scene];
+    return parts.map((narration, index) => ({
+      ...scene,
+      id: index === 0 ? scene.id : scene.id + '-tts-part-' + (index + 1),
+      title: index === 0 ? scene.title : scene.title + ' (Part ' + (index + 1) + ')',
+      narration,
+      duration: estimatedDuration(narration),
+      // The original narration no longer matches these new segments.
+      audioUrl: '',
+      // Keep the same base artwork. Only the first split part starts the
+      // original transition/SFX; subsequent segments continue seamlessly.
+      transition: index === 0 ? scene.transition : 'none',
+      sfx: index === 0 ? scene.sfx : '',
+      sfxUrl: index === 0 ? scene.sfxUrl : '',
+      visualCues: index === 0 ? scene.visualCues : [],
+    }));
+  });
+  if (expanded.length > MAX_STUDIO_SCENES) {
+    throw new Error('Splitting narration for Edge TTS exceeds the 80-scene limit. Shorten or combine the script.');
+  }
+  return expanded;
+}
 export type SceneEffect = NonNullable<VideoClip['imageEffect']>;
 export type SceneTransition = NonNullable<VideoClip['transitionType']>;
 
@@ -58,13 +133,13 @@ export function draftFromScript(title: string, script: string): StudioPlan {
   if (chunks.length > MAX_STUDIO_SCENES) throw new Error('Too many scenes. Shorten the script or combine paragraphs.');
   return {
     title: title.trim() || 'Untitled Story',
-    scenes: chunks.map((narration, index) => ({
+    scenes: splitStudioScenesForEdgeTts(chunks.map((narration, index) => ({
       id: 'scene-' + (index + 1), title: 'Scene ' + (index + 1),
       narration, visualPrompt: 'Illustrate without written captions: ' + narration.slice(0, 400),
       visualIndex: index, duration: estimatedDuration(narration),
       effect: (['kenBurns', 'pan', 'zoomOut', 'zoom'] as SceneEffect[])[index % 4],
       transition: index === 0 ? 'none' : 'fade', sfx: '', imageUrl: '', audioUrl: '', sfxUrl: '',
-    })),
+    }))),
   };
 }
 export function parseDirectorPlan(input: string): StudioPlan {
@@ -76,7 +151,10 @@ export function parseDirectorPlan(input: string): StudioPlan {
   if (!data.scenes.length || data.scenes.length > MAX_STUDIO_SCENES) throw new Error('Scene count must be between 1 and 80.');
   const scenes: StudioScene[] = data.scenes.map((value, index) => {
     if (!isObject(value)) throw new Error('Scene ' + (index + 1) + ' is not an object.');
-    const narration = asString(value.narration, 5000);
+    if (typeof value.narration === 'string' && value.narration.length > 50000) {
+      throw new Error('Scene ' + (index + 1) + ' narration is too long (50,000-character safety limit).');
+    }
+    const narration = asString(value.narration, 50000);
     if (!narration) throw new Error('Scene ' + (index + 1) + ' has no narration.');
     const rawIndex = value.visualIndex;
     const visualIndex = typeof rawIndex === 'number' && Number.isInteger(rawIndex) && rawIndex >= 0 && rawIndex <= 1000 ? rawIndex : index;
@@ -104,7 +182,10 @@ export function parseDirectorPlan(input: string): StudioPlan {
       sfx: asString(value.sfx, 100), imageUrl: '', audioUrl: '', sfxUrl: '', visualCues,
     };
   });
-  return { title: asString(data.title, 150) || 'Untitled Story', scenes };
+  if (scenes.reduce((sum, scene) => sum + scene.narration.length, 0) > 50000) {
+    throw new Error('Total narration exceeds the 50,000-character limit.');
+  }
+  return { title: asString(data.title, 150) || 'Untitled Story', scenes: splitStudioScenesForEdgeTts(scenes) };
 }
 export function directorPrompt(title: string, script: string, assetCount: number, style = 'stickman'): string {
   const isStickman = /stickman|stick.figure|2D illustration/i.test(style);
