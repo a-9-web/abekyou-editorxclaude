@@ -120,9 +120,12 @@ test suite do NOT imply Chromium/Remotion/FFmpeg has rendered a complete MP4.
 
 
 ## Phase 1 Task 3 — Edge word-boundary captions
-- Edge TTS invokes the Python CLI once per scene with the MP3 output, a temporary
-  SRT file, and --words-in-cue 1. The temporary SRT is parsed server-side, and
-  only [{word,startMs,endMs}] is returned alongside the generated audio URL.
+- Edge TTS 7.2+ removed the CLI --words-in-cue flag and defaults to sentence
+  boundaries. Studio invokes scripts/edge_word_tts.py instead, using the official
+  Python package's Communicate(boundary="WordBoundary") stream, producing MP3
+  and a temporary per-word SRT from the SAME speech generation request.
+  The temporary SRT is parsed server-side; only [{word,startMs,endMs}] is
+  returned alongside the generated audio URL.
 - The temporary SRT is deleted in both success and failure paths. Old audio
   references are retained, so old Studio projects remain compatible.
 - Real captions are shown only when every word agrees with the scene narration,
@@ -147,3 +150,11 @@ Test locally:
 Then generate Edge narration for a short scene, view the MP4 preview and confirm
 highlighting follows speech, and export a short MP4. No externally hosted API
 quality is claimed from unit tests alone.
+
+
+To test the exact word-level Python bridge independently on Windows:
+    python scripts/edge_word_tts.py --help
+    python scripts/edge_word_tts.py --voice en-US-GuyNeural --text "Break the loop today." --write-media test-words.mp3 --write-subtitles test-words.srt
+
+The traditional python -m edge_tts smoke test is still useful for connectivity,
+but it does not request WordBoundary events in recent CLI versions.
