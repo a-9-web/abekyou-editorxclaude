@@ -1,4 +1,5 @@
 import type { Subtitle, VideoClip, ClipVisualCue } from '@/src/types';
+import { validateWordTimings, type WordTiming } from './word-timings';
 
 export const MAX_STUDIO_SCENES = 80;
 /** Keep below the Edge TTS route's hard limit so edits can be synthesized safely. */
@@ -62,7 +63,7 @@ export function splitStudioScenesForEdgeTts(scenes: StudioScene[]): StudioScene[
       narration,
       duration: estimatedDuration(narration),
       // The original narration no longer matches these new segments.
-      audioUrl: '',
+      audioUrl: '', wordTimings: undefined, wordTimingsAudioUrl: undefined,
       // Keep the same base artwork. Only the first split part starts the
       // original transition/SFX; subsequent segments continue seamlessly.
       transition: index === 0 ? scene.transition : 'none',
@@ -92,6 +93,10 @@ export interface StudioScene {
   imageUrl: string;
   audioUrl: string;
   sfxUrl: string;
+  /** WordBoundary-derived timings relative to the corresponding MP3 file. */
+  wordTimings?: WordTiming[];
+  /** Must exactly match audioUrl; prevents reusing stale captions with new audio. */
+  wordTimingsAudioUrl?: string;
   visualCues?: ClipVisualCue[];
   // Existing advanced-editor clip properties must round-trip through Studio.
   narrationPlaybackRate?: number;
@@ -229,27 +234,92 @@ export function sceneToClips(scenes: StudioScene[], assets: StudioAsset[]): Vide
     visualCues: scene.visualCues || [], studioLayout: true,
   }));
 }
-export function scenesToSubtitles(scenes: StudioScene[]): Subtitle[] {
+export interface StudioSubtitleOptions {
+  /** Hex RGB color shown on the active spoken word. */
+  accentColor?: string;
+}
+
+/**
+ * Prefer actual provider WordBoundary timings. Six-word GROUPS are still used
+ * for readable caption lines, but their start/end and each highlighted word
+ * now follow recorded audio rather than dividing clip duration uniformly.
+ *
+ * Old projects, manually uploaded audio, and corrupted/stale metadata retain
+ * the previous estimated-caption fallback without active word highlighting.
+ */
+export function scenesToSubtitles(
+  scenes: StudioScene[],
+  options: StudioSubtitleOptions = {},
+): Subtitle[] {
   const result: Subtitle[] = [];
-  let offset = 0;
+  const accentColor = /^#[\da-fA-F]{6}$/.test(options.accentColor ?? '')
+    ? options.accentColor : '#a5b4fc';
+  let offsetSeconds = 0;
   scenes.forEach((scene, sceneIndex) => {
-    const words = scene.narration.trim().split(/\s+/).filter(Boolean);
-    const groups: string[] = [];
-    for (let i = 0; i < words.length; i += 6) groups.push(words.slice(i, i + 6).join(' '));
-    const span = scene.duration / Math.max(groups.length, 1);
-    groups.forEach((text, i) => {
-      result.push({
+    const narrationWords = scene.narration.trim().split(/\s+/).filter(Boolean);
+    const base = {
+      position: 'bottom' as const,
+      fontSize: 4.1, color: '#ffffff', backgroundColor: 'rgba(0,0,0,0.68)',
+      align: 'center' as const, fontWeight: 700, positionYPercent: 88,
+    };
+    const playbackRate = scene.narrationPlaybackRate ?? 1;
+    const audioStartMs = (scene.audioStartTime ?? 0) * 1000;
+    const hasValidTimings = !!scene.audioUrl &&
+      scene.wordTimingsAudioUrl === scene.audioUrl &&
+      Number.isFinite(playbackRate) && playbackRate > 0 &&
+      Number.isFinite(audioStartMs) && audioStartMs >= 0 &&
+      validateWordTimings(
+        scene.wordTimings, scene.narration,
+        scene.duration * playbackRate + audioStartMs / 1000,
+      );
+
+    if (hasValidTimings) {
+      const timed = scene.wordTimings as WordTiming[];
+      // Word positions are audio-relative; project subtitles are video-relative.
+      const convert = (ms: number) => offsetSeconds * 1000 +
+        (ms - audioStartMs) / playbackRate;
+      const sceneEndMs = (offsetSeconds + scene.duration) * 1000;
+      for (let i = 0; i < timed.length; i += 6) {
+        const group = timed.slice(i, i + 6);
+        const visible = group.map(w => ({
+          word: w.word,
+          startMs: Math.max(offsetSeconds * 1000, convert(w.startMs)),
+          endMs: Math.min(sceneEndMs, convert(w.endMs)),
+        }));
+        // Trimmed audio: discard any word fully before the clip starts.
+        const actual = visible.filter(w => w.endMs > w.startMs);
+        if (!actual.length) continue;
+        const nextStartMs = timed[i + 6] ? convert(timed[i + 6].startMs) : sceneEndMs;
+        const first = actual[0].startMs;
+        const last = actual[actual.length - 1].endMs;
+        const end = Math.min(sceneEndMs, Math.max(last, nextStartMs));
+        if (end <= first) continue;
+        result.push({
+          id: 'studio-' + scene.id + '-' + i, text: actual.map(w => w.word).join(' '),
+          startTime: Math.round(first) / 1000,
+          endTime: Math.round(end) / 1000,
+          wordTimings: actual,
+          accentColor, ...base,
+        });
+      }
+    } else {
+      const groups: string[] = [];
+      for (let i = 0; i < narrationWords.length; i += 6) {
+        groups.push(narrationWords.slice(i, i + 6).join(' '));
+      }
+      const span = scene.duration / Math.max(groups.length, 1);
+      groups.forEach((text, i) => result.push({
         id: 'studio-' + sceneIndex + '-' + i, text,
-        startTime: Math.round((offset + i * span) * 1000) / 1000,
-        endTime: Math.round((offset + (i + 1) * span) * 1000) / 1000,
-        position: 'bottom', fontSize: 4.1, color: '#ffffff', backgroundColor: 'rgba(0,0,0,0.68)',
-        align: 'center', fontWeight: 700, positionYPercent: 88,
-      });
-    });
-    offset += scene.duration;
+        startTime: Math.round((offsetSeconds + i * span) * 1000) / 1000,
+        endTime: Math.round((offsetSeconds + (i + 1) * span) * 1000) / 1000,
+        ...base,
+      }));
+    }
+    offsetSeconds += scene.duration;
   });
   return result;
 }
+
 export function durationForNarrationFile(actualSeconds: number): number {
   // Studio preserves the TTS provider's original pacing (1.0x) rather than
   // inheriting Abekyo's historical 1.2x narration speedup.
