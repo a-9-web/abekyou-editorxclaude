@@ -39,6 +39,8 @@ export interface ProductVideoProps {
 
 export type TransitionType = 'none' | 'fade' | 'slideLeft' | 'slideRight' | 'slideUp' | 'slideDown' | 'wipeLeft' | 'wipeRight' | 'zoomIn' | 'zoomOut' | 'crossfade' | 'slide' | 'zoom' | 'wipe' | 'blur';
 
+export type ClipVisualCue = { kind: 'hold' | 'zoom' | 'highlight'; focus: 'left' | 'center' | 'right'; color: 'green' | 'red' | 'yellow' | 'blue'; start: number; end: number }; // normalized 0..1 scene time
+
 export interface VideoClip {
   plotName: string;
   text: string;
@@ -52,6 +54,7 @@ export interface VideoClip {
   imageEffect?: 'none' | 'kenBurns' | 'zoom' | 'pan' | 'zoomOut' | 'pulse'; // 画像アニメーション効果（デフォルト: 'none'）
   sfxUrl?: string; // Optional local sound effect played at the start of the clip
   sfxVolume?: number; // 0-1 sound effect mix level
+  visualCues?: ClipVisualCue[]; // Editorial motion and accent overlays on an existing image
   narrationPlaybackRate?: number; // Optional per-clip narration playback rate; Studio uses 1.0 for natural speech.
   audioStartTime?: number; // 音声の開始位置（秒、カット時に使用）
   transitionType?: TransitionType; // トランジションの種類（デフォルト: 'none'）
