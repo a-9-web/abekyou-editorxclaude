@@ -9,13 +9,16 @@ import { computeTotalFrames } from '@/src/timeline';
 import { useAppStore } from '@/lib/store';
 import type { Subtitle } from '@/src/types';
 import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
+import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
+import { buildAssetGenerationPrompt, buildProDirectionPrompt, normalizeVisualStyle, normalizeBatchSize,
+  VISUAL_STYLE_OPTIONS, type VisualStyleId, type SceneBatchSize, type PromptBuildInput } from '@/lib/studio/prompts';
 import { applyVisualSuggestions, type AppliedVisualPlan, type VisualSuggestion } from '@/lib/studio/vision';
 import { applyVisualCues, type VisionDirection } from '@/lib/studio/direction';
 import { makeContactSheets } from '@/lib/studio/contact-sheet';
 import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
 import { uploadFile } from '@/lib/utils/uploadFile';
 import {
-  directorPrompt, draftFromScript, durationForNarrationFile, parseDirectorPlan,
+  draftFromScript, durationForNarrationFile, parseDirectorPlan,
   sceneToClips, scenesToSubtitles, splitStudioScenesForEdgeTts, splitNarrationForEdgeTts,
   type StudioAsset, type StudioScene, type SceneEffect, type SceneTransition,
 } from '@/lib/studio/plan';
@@ -67,6 +70,8 @@ export default function StudioPage() {
   const [title, setTitle] = useState('My YouTube Story');
   const [visualStyle, setVisualStyle] = useState('stickman');
   const [customStyle, setCustomStyle] = useState('');
+  const [batchSize, setBatchSize] = useState<SceneBatchSize>(20);
+  const [customBatchInput, setCustomBatchInput] = useState('21');
   const [hydrated, setHydrated] = useState(false);
   const [script, setScript] = useState('');
   const [scenes, setScenes] = useState<StudioScene[]>([]);
@@ -101,7 +106,12 @@ export default function StudioPage() {
       if (!saved) return;
       const data = JSON.parse(saved) as Record<string, unknown>;
       if (typeof data.title === 'string') setTitle(data.title);
-      if (typeof data.visualStyle === 'string') setVisualStyle(data.visualStyle);
+      if (typeof data.visualStyle === 'string') setVisualStyle(normalizeVisualStyle(data.visualStyle));
+      if (data.batchSize !== undefined) {
+        const savedBatch = normalizeBatchSize(data.batchSize);
+        setBatchSize(savedBatch);
+        if (savedBatch !== 'all') setCustomBatchInput(String(savedBatch));
+      }
       if (typeof data.customStyle === 'string') setCustomStyle(data.customStyle);
       if (typeof data.script === 'string') setScript(data.script);
       if (Array.isArray(data.scenes)) setScenes(data.scenes as StudioScene[]);
@@ -120,9 +130,9 @@ export default function StudioPage() {
     // Never overwrite a saved project with React's initial empty state before hydration.
     // This matters especially in Next.js development Strict Mode.
     if (!hydrated) return;
-    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleAccentColor, subtitleOverrides })); }
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleAccentColor, subtitleOverrides })); }
     catch { /* quota/private browsing: the in-memory project still works */ }
-  }, [hydrated, title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleAccentColor, subtitleOverrides]);
+  }, [hydrated, title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleAccentColor, subtitleOverrides]);
 
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
     if ('duration' in change || 'narration' in change || 'audioUrl' in change) setSubtitleOverrides(null);
@@ -151,7 +161,14 @@ export default function StudioPage() {
   const missingSfx = preparedScenes.filter(s => s.sfx && !s.sfxUrl).length;
   const seconds = clips.reduce((sum, clip) => sum + clip.duration, 0);
   const styleDescription = visualStyle === 'custom' ? customStyle.trim() || 'user-defined style' : visualStyle;
-  const prompt = useMemo(() => directorPrompt(title, script, assets.length, styleDescription), [title, script, assets.length, styleDescription]);
+  const promptOptions = useMemo<PromptBuildInput>(() => ({
+    title, script, visualStyle, customStyle, batchSize,
+    existingVisuals: assets.map((asset, index) => ({ index, name: asset.name })),
+    existingScenes: scenes.map(scene => ({ title: scene.title, narration: scene.narration,
+      visualPrompt: scene.visualPrompt, visualIndex: scene.visualIndex })),
+  }), [title, script, visualStyle, customStyle, batchSize, assets, scenes]);
+  const assetPrompt = useMemo(() => buildAssetGenerationPrompt(promptOptions), [promptOptions]);
+  const proPrompt = useMemo(() => buildProDirectionPrompt(promptOptions), [promptOptions]);
 
   const resetProject = () => {
     if (busy) return;
@@ -162,6 +179,8 @@ export default function StudioPage() {
     setVisualStyle('stickman');
     setSubtitleAccentColor('#a5b4fc');
     setCustomStyle('');
+    setBatchSize(20);
+    setCustomBatchInput('21');
     setScript('');
     setScenes([]);
     setAssets([]);
@@ -491,7 +510,7 @@ export default function StudioPage() {
   const sceneSelect = (i: number) => assets.findIndex(a => a.url === (scenes[i].imageUrl || assets[scenes[i].visualIndex ?? -1]?.url));
 
   return (
-    <main className="min-h-screen bg-[#0b0d14] pb-24 text-slate-100">
+    <main className="studio-ui min-h-screen bg-[#0b0d14] pb-24 text-slate-100">
       <div className="mx-auto max-w-6xl px-4 py-9 md:px-8">
         <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
           <div>
