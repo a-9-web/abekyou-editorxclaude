@@ -8,7 +8,7 @@
 - Match images to scenes by index or manually adjust each scene.
 - Voice for each scene using optional edge-tts running on your Windows machine (requires Internet; sends narration text to the Edge speech service), or upload audio.
 - Recompute each scene length from the measured voice-file duration at the clip's narrationPlaybackRate (Studio defaults to natural 1.0x).
-- Six-word timed captions; timing is estimated evenly within each scene, not forced speech recognition alignment.
+- Edge TTS returns real per-word SRT boundaries from the generated MP3. Studio groups up to six words into each caption line, with precise active-word highlighting. Other speech providers / uploads fall back to estimated six-word timing.
 - Apply camera motion / transitions and match uploaded sound effects by cue name.
 - Background music at a reduced level while voice is speaking.
 - Remotion preview; require explicit approval before 1080p export.
@@ -43,7 +43,7 @@ If Python is not on PATH, configure EDGE_TTS_PYTHON in .env.local to the absolut
 ## Expected limitations
 - ChatGPT Plus/Gemini subscriptions do NOT give this local app automatic API access. Transferring JSON and generated images is manual.
 - Flat PDF pages are images; animated camera movements are supported, not puppet-style limb animation.
-- Automatic subtitles are estimated by evenly distributing words within each scene; not precise word-level speech alignment.
+- Narration generated through Edge TTS supports timed per-word highlighting. Manually uploaded narration and unsupported/malformed boundary data fall back to estimated six-word captions; this is not audio transcription or forced alignment for other providers.
 - No unlicensed automatic music/SFX harvesting and no built-in cloud image-generation integration.
 - Only localhost can access Edge TTS endpoint; it requires Internet.
 - Files stored in public/uploads are temporary and subject to existing retention cleanup. A saved studio draft may point to files cleaned up after a long idle period.
@@ -102,9 +102,7 @@ and acknowledging the applicable license.
   Newly generated Studio scene durations match measured narration audio plus 0.25s.
 - Asset order: besides drag & drop and arrow controls, select a target number (#)
   directly in the asset thumbnail to move an image from position 11 to 1 at once.
-- The editor and subtitles, karaoke caption presets, emotional speech JSON and
-  a new native Studio timeline still need additional development. They are not
-  done by the above changes.
+- Edge-based word highlighting and a Studio accent-color picker are now available, but fully reusable channel caption presets, emotional speech JSON, and a new native Studio timeline still need development.
 
 ## Rendering failures: what a reference code means
 A message such as "Render failed. Reference: abc12345" is not a diagnosis.
@@ -119,3 +117,33 @@ server logs. They may be different renders of the same failure.
 
 Export has independent code paths from Next.js npm run build; a clean build and
 test suite do NOT imply Chromium/Remotion/FFmpeg has rendered a complete MP4.
+
+
+## Phase 1 Task 3 — Edge word-boundary captions
+- Edge TTS invokes the Python CLI once per scene with the MP3 output, a temporary
+  SRT file, and --words-in-cue 1. The temporary SRT is parsed server-side, and
+  only [{word,startMs,endMs}] is returned alongside the generated audio URL.
+- The temporary SRT is deleted in both success and failure paths. Old audio
+  references are retained, so old Studio projects remain compatible.
+- Real captions are shown only when every word agrees with the scene narration,
+  timestamps are sane, and wordTimingsAudioUrl matches the current MP3 URL.
+  Otherwise the UI generates older estimated six-word captions automatically.
+- Each visible line contains up to six timed words; the word currently being
+  spoken appears bold and in Studio's chosen accent color. A caption's timing
+  and each word's timing are both relative to the composition clock.
+- Accent color is stored in the Studio draft. Changes affect auto-generated
+  captions; manually edited subtitle overrides keep their own styling until
+  restored to auto-generation.
+- In the legacy advanced editor, existing word-aligned subtitle metadata
+  travels with the subtitle objects. Editing clip audio independently without
+  regenerating narration can make earlier metadata stale; if that happens,
+  regenerate the scene's voice or clear overrides and rebuild subtitles.
+
+Test locally:
+    git pull --ff-only
+    npm run build
+    npm run test
+
+Then generate Edge narration for a short scene, view the MP4 preview and confirm
+highlighting follows speech, and export a short MP4. No externally hosted API
+quality is claimed from unit tests alone.
