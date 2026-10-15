@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { mkdir, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { explainVoiceFailure } from '@/lib/studio/voice-errors';
+import { EDGE_TTS_MAX_SEGMENT_CHARS } from '@/lib/studio/plan';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -38,8 +39,8 @@ export async function POST(request: NextRequest) {
   const input = body as Record<string, unknown>;
   const text = typeof input.text === 'string' ? input.text.trim() : '';
   const voice = typeof input.voice === 'string' ? input.voice : 'en-US-AriaNeural';
-  if (!text || text.length > 3500) {
-    return NextResponse.json({ error: 'Narration must contain 1–3500 characters.' }, { status: 400 });
+  if (!text || text.length > EDGE_TTS_MAX_SEGMENT_CHARS) {
+    return NextResponse.json({ error: `One Edge TTS segment must contain 1–${EDGE_TTS_MAX_SEGMENT_CHARS} characters. Split longer narration before requesting audio.` }, { status: 400 });
   }
   if (!VOICES.has(voice)) return NextResponse.json({ error: 'Unsupported voice.' }, { status: 400 });
 
