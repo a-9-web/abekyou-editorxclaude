@@ -9,6 +9,8 @@ import { useAppStore } from '@/lib/store';
 import type { Subtitle } from '@/src/types';
 import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
 import { applyVisualSuggestions, type AppliedVisualPlan, type VisualSuggestion } from '@/lib/studio/vision';
+import { applyVisualCues, type VisionDirection } from '@/lib/studio/direction';
+import { makeContactSheets } from '@/lib/studio/contact-sheet';
 import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
 import { uploadFile } from '@/lib/utils/uploadFile';
 import {
@@ -29,56 +31,13 @@ const MOTIONS: SceneEffect[] = ['kenBurns', 'zoom', 'pan', 'zoomOut', 'pulse', '
 const TRANSITIONS: SceneTransition[] = ['none', 'fade', 'crossfade', 'slideLeft', 'slideRight', 'zoomIn', 'zoomOut'];
 const STORAGE_KEY = STUDIO_STORAGE_KEY;
 
-async function prepareVisionThumbnail(url: string): Promise<string> {
-  const img = new Image();
-  img.src = url;
-  try { await img.decode(); }
-  catch { throw new Error('Unable to decode an image (' + url.split('/').pop() + '). The uploaded file might have expired, been deleted, or be corrupted. Remove it from Studio and re-upload the original image/PDF.'); }
-  const max = 640;
-  const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
-  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
-  const ctx = canvas.getContext('2d', { alpha: false });
-  if (!ctx) throw new Error('Cannot create thumbnail canvas.');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL('image/jpeg', 0.67).split(',')[1];
-}
-
-function mediaDuration(url: string): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const audio = new Audio();
-    const timeout = window.setTimeout(() => { audio.src = ''; reject(new Error('Audio metadata timed out.')); }, 15000);
-    audio.onloadedmetadata = () => {
-      window.clearTimeout(timeout);
-      const seconds = audio.duration;
-      audio.src = '';
-      Number.isFinite(seconds) && seconds > 0 ? resolve(seconds) : reject(new Error('Invalid audio duration.'));
-    };
-    audio.onerror = () => { window.clearTimeout(timeout); reject(new Error('Could not read the audio file.')); };
-    audio.preload = 'metadata';
-    audio.src = url;
-  });
-}
-function soundKey(name: string) { return name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
-function Section({ number, title, description, children }: { number: string; title: string; description: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-2xl border border-white/10 bg-[#161923] p-5 md:p-7">
-      <div className="mb-5 flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/20 font-semibold text-indigo-300">{number}</div>
-        <div><h2 className="text-xl font-semibold text-white">{title}</h2><p className="mt-1 text-sm text-slate-400">{description}</p></div>
-      </div>
-      {children}
-    </section>
-  );
-}
 
 export default function StudioPage() {
   const router = useRouter();
   const store = useAppStore();
   const [title, setTitle] = useState('My YouTube Story');
+  const [visualStyle, setVisualStyle] = useState('stickman');
+  const [customStyle, setCustomStyle] = useState('');
   const [hydrated, setHydrated] = useState(false);
   const [script, setScript] = useState('');
   const [scenes, setScenes] = useState<StudioScene[]>([]);
@@ -86,6 +45,7 @@ export default function StudioPage() {
   const [subtitleOverrides, setSubtitleOverrides] = useState<Subtitle[] | null>(null);
   const [draggedAsset, setDraggedAsset] = useState<number | null>(null);
   const [visionMatches, setVisionMatches] = useState<VisualSuggestion[]>([]);
+  const [visionDirection, setVisionDirection] = useState<VisionDirection>({ cues: [], needs: [] });
   const [lastAppliedVision, setLastAppliedVision] = useState<AppliedVisualPlan['details']>([]);
   const [sfxLibrary, setSfxLibrary] = useState<StudioAsset[]>([]);
   const [bgmUrl, setBgmUrl] = useState('');
@@ -106,6 +66,8 @@ export default function StudioPage() {
       if (!saved) return;
       const data = JSON.parse(saved) as Record<string, unknown>;
       if (typeof data.title === 'string') setTitle(data.title);
+      if (typeof data.visualStyle === 'string') setVisualStyle(data.visualStyle);
+      if (typeof data.customStyle === 'string') setCustomStyle(data.customStyle);
       if (typeof data.script === 'string') setScript(data.script);
       if (Array.isArray(data.scenes)) setScenes(data.scenes as StudioScene[]);
       if (Array.isArray(data.assets)) setAssets(data.assets as StudioAsset[]);
@@ -119,9 +81,9 @@ export default function StudioPage() {
     // Never overwrite a saved project with React's initial empty state before hydration.
     // This matters especially in Next.js development Strict Mode.
     if (!hydrated) return;
-    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides })); }
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides })); }
     catch { /* quota/private browsing: the in-memory project still works */ }
-  }, [hydrated, title, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides]);
+  }, [hydrated, title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides]);
 
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
     if ('duration' in change || 'narration' in change) setSubtitleOverrides(null);
@@ -145,7 +107,8 @@ export default function StudioPage() {
   const unvoiced = clips.filter(c => !c.audioUrl).length;
   const missingSfx = preparedScenes.filter(s => s.sfx && !s.sfxUrl).length;
   const seconds = clips.reduce((sum, clip) => sum + clip.duration, 0);
-  const prompt = useMemo(() => directorPrompt(title, script, assets.length), [title, script, assets.length]);
+  const styleDescription = visualStyle === 'custom' ? customStyle.trim() || 'user-defined style' : visualStyle;
+  const prompt = useMemo(() => directorPrompt(title, script, assets.length, styleDescription), [title, script, assets.length, styleDescription]);
 
   const resetProject = () => {
     if (busy) return;
@@ -153,12 +116,15 @@ export default function StudioPage() {
     try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* some browsers block storage */ }
     useAppStore.getState().reset();
     setTitle('My YouTube Story');
+    setVisualStyle('stickman');
+    setCustomStyle('');
     setScript('');
     setScenes([]);
     setAssets([]);
     setSubtitleOverrides(null);
     setDraggedAsset(null);
     setVisionMatches([]);
+    setVisionDirection({ cues: [], needs: [] });
     setLastAppliedVision([]);
     setSfxLibrary([]);
     setBgmUrl('');
@@ -248,42 +214,44 @@ export default function StudioPage() {
   };
   const analyzeVisuals = async () => {
     if (busy || !assets.length || !scenes.length) return;
-    setBusy(true); setError(''); setVisionMatches([]); setApproved(false);
+    setBusy(true); setError(''); setVisionMatches([]); setVisionDirection({ cues: [], needs: [] }); setApproved(false);
     try {
       if (assets.length > 40) throw new Error('Gemini analysis supports up to 40 images at once. Analyze smaller batches.');
-      const thumbnails = [];
-      for (let i = 0; i < assets.length; i++) {
-        setStatus('Preparing image ' + (i + 1) + ' of ' + assets.length + ' for visual analysis…');
-        thumbnails.push({
-          index: i, name: assets[i].name, mimeType: 'image/jpeg',
-          data: await prepareVisionThumbnail(assets[i].url),
-        });
-      }
-      setStatus('Sending resized visual thumbnails to your selected Gemini API project…');
+      const sheets = await makeContactSheets(assets, setStatus);
+      setStatus('Analyzing ' + assets.length + ' assets using ' + sheets.length + ' compact contact sheet(s)…');
       const response = await fetch('/api/studio/analyze-visuals', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scenes: scenes.map(s => ({ title: s.title, narration: s.narration, visualPrompt: s.visualPrompt })), assets: thumbnails }),
+        body: JSON.stringify({
+          style: styleDescription,
+          scenes: scenes.map(s => ({ title: s.title, narration: s.narration, visualPrompt: s.visualPrompt, duration: s.duration })),
+          assets: assets.map((asset, index) => ({ index, name: asset.name })),
+          sheets,
+        }),
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Visual analysis failed.');
       setVisionMatches(result.matches as VisualSuggestion[]);
-      setStatus('Gemini suggested ' + result.matches.length + ' visual match(es). Review them before applying.');
+      setVisionDirection({ cues: (result.cues || []) as VisionDirection['cues'], needs: (result.needs || []) as VisionDirection['needs'] });
+      setStatus((result.cached ? 'Cached analysis reused. ' : '') + 'Director suggested ' +
+        result.matches.length + ' image matches, ' + (result.cues?.length || 0) +
+        ' visual actions and ' + (result.needs?.length || 0) + ' missing-asset/variation requests.');
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   };
 
   const applyVisionMatches = () => {
     const result = applyVisualSuggestions(scenes, assets, visionMatches);
-    if (!result.assigned) {
-      setError('No usable image matches were returned. Review the suggestions or match images manually.');
+    if (!result.assigned && !visionDirection.cues.length) {
+      setError('No usable image matches or animation cues returned. Review results or match manually.');
       return;
     }
-    setScenes(result.scenes);
+    setScenes(applyVisualCues(result.scenes, visionDirection.cues));
     setLastAppliedVision(result.details);
     setApproved(false);
     setError('');
-    setStatus('AI image mapping applied: ' + result.changed + ' changed, ' + result.unchanged +
-      ' already matched, ' + result.skipped + ' skipped. Applied images are now linked to their scenes.');
+    setStatus('AI direction applied: ' + result.changed + ' image changes, ' +
+      visionDirection.cues.length + ' timed visual actions, ' + visionDirection.needs.length +
+      ' proposed assets or variations. Review the scene preview before exporting.');
     setVisionMatches([]);
   };
 
@@ -463,6 +431,17 @@ export default function StudioPage() {
           <Section number="1" title="Start with your script" description="This is your source of truth. Scene generation does not need a paid model API.">
             <label className="mb-2 block text-sm text-slate-300">Project title</label>
             <input value={title} onChange={e => { setTitle(e.target.value); setApproved(false); }} maxLength={150} className="mb-4 w-full rounded-xl border border-white/15 bg-black/30 p-3 text-white" />
+            <label className="mb-2 block text-sm text-slate-300">Video visual style
+              <select value={visualStyle} onChange={e => { setVisualStyle(e.target.value); setApproved(false); }} className="mt-2 block w-full rounded-xl border border-white/15 bg-[#252936] p-3 text-white">
+                <option value="stickman">2D stickman / illustrative storytelling</option>
+                <option value="documentary">Documentary / archival footage</option>
+                <option value="cinematic-realistic">Cinematic realistic / photography</option>
+                <option value="educational-graphics">Educational diagrams / motion graphics</option>
+                <option value="anime">Anime illustration</option>
+                <option value="custom">Custom visual direction</option>
+              </select>
+            </label>
+            {visualStyle === 'custom' && <input value={customStyle} onChange={e => setCustomStyle(e.target.value)} placeholder="e.g. monochrome paper-cut collage or minimalist business explainer" className="mb-3 w-full rounded-xl border border-white/15 bg-[#252936] p-3" />}
             <label className="mb-2 block text-sm text-slate-300">Full narration script</label>
             <textarea value={script} onChange={e => { setScript(e.target.value); setApproved(false); }} rows={9} maxLength={50000} placeholder="Paste the whole YouTube video script here…" className="w-full rounded-xl border border-white/15 bg-black/30 p-4 leading-relaxed text-white" />
             <div className="mt-3 flex items-center justify-between gap-3">
@@ -490,6 +469,18 @@ export default function StudioPage() {
                 <button onClick={() => void analyzeVisuals()} disabled={busy || !scenes.length || !assets.length} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-sm font-medium text-cyan-200 disabled:opacity-40">Inspect &amp; match visuals</button>
               </div>
               {lastAppliedVision.length > 0 && <p role="status" className="mt-3 rounded-lg border border-green-500/20 bg-green-500/10 p-2 text-xs text-green-200">AI matches applied to {lastAppliedVision.length} scene(s). Scroll to Scene Assembly to see assigned images; imported asset order stays unchanged.</p>}
+              {visionDirection.needs.length > 0 && <div className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/5 p-3">
+                <p className="font-semibold text-sm text-amber-200">Additional visual work recommended (not generated by this API)</p>
+                <div className="mt-2 space-y-2">
+                  {visionDirection.needs.map((need, i) => <div key={i} className="text-xs text-slate-300">
+                    <strong className="text-amber-100">Scene {need.sceneIndex + 1} · {need.kind}</strong>
+                    {need.referenceAssetIndex !== null ? ' · based on asset ' + (need.referenceAssetIndex + 1) : ''}
+                    <p>{need.why}</p>
+                    <p className="mt-1 whitespace-pre-wrap text-slate-200">{need.prompt}</p>
+                  </div>)}
+                </div>
+                <button onClick={() => void navigator.clipboard.writeText(visionDirection.needs.map(n => 'Scene ' + (n.sceneIndex + 1) + ' [' + n.kind + ']: ' + n.prompt).join('\n\n')).then(() => setStatus('Missing/variation asset prompts copied.')).catch(() => setError('Clipboard not available.'))} className="mt-3 rounded-lg border border-amber-400/40 px-3 py-2 text-xs">Copy required asset prompts</button>
+              </div>}
               {visionMatches.length > 0 && <div className="mt-3 border-t border-white/10 pt-3">
                 <p className="mb-2 text-sm text-white">AI suggestions — review before changing your scene assignments:</p>
                 <div className="max-h-52 overflow-y-auto space-y-2">
@@ -498,7 +489,8 @@ export default function StudioPage() {
                     {' · '}{m.description} ({Math.round(m.confidence * 100)}% confidence) · {m.reason}
                   </p>)}
                 </div>
-                <button onClick={applyVisionMatches} disabled={busy} className="mt-3 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold">Apply reviewed suggestions</button>
+                {visionDirection.cues.length > 0 && <p className="mt-3 text-xs text-cyan-200">Additional animated beats: {visionDirection.cues.map(cue => 'Scene ' + (cue.sceneIndex + 1) + ' ' + cue.kind + ' ' + cue.focus + ' (' + Math.round(cue.start * 100) + '–' + Math.round(cue.end * 100) + '%)').join(' · ')}</p>}
+                <button onClick={applyVisionMatches} disabled={busy} className="mt-3 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold">Apply image matches &amp; timed highlights</button>
               </div>}
             </div>
             <div className="mb-4 flex flex-wrap items-center gap-3">
