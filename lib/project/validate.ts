@@ -209,6 +209,23 @@ export function validateProject(input: unknown): ValidationResult {
       if (clip.transitionDuration !== undefined && (!isFiniteNumber(clip.transitionDuration) || clip.transitionDuration <= 0)) {
         err(at('transitionDuration'), 'transitionDuration must be a positive number (seconds)');
       }
+      if (clip.visualCues !== undefined) {
+        const kinds = ['hold', 'zoom', 'highlight'];
+        const focuses = ['left', 'center', 'right'];
+        const colors = ['green', 'red', 'yellow', 'blue'];
+        if (!Array.isArray(clip.visualCues) || clip.visualCues.length > 8) {
+          err(at('visualCues'), 'visualCues must be an array with up to 8 visual action beats');
+        } else {
+          clip.visualCues.forEach((cue, cueIndex) => {
+            if (!isRecord(cue) || !kinds.includes(String(cue.kind)) ||
+                !focuses.includes(String(cue.focus)) || !colors.includes(String(cue.color)) ||
+                !isFiniteNumber(cue.start) || !isFiniteNumber(cue.end) ||
+                cue.start < 0 || cue.end > 1 || cue.end - cue.start < 0.06) {
+              err(at('visualCues[' + cueIndex + ']'), 'cue must specify valid kind, focus, color and a time interval within 0..1');
+            }
+          });
+        }
+      }
       if (clip.narrationPlaybackRate !== undefined && (!isFiniteNumber(clip.narrationPlaybackRate) || clip.narrationPlaybackRate < 0.5 || clip.narrationPlaybackRate > 2)) {
         err(at('narrationPlaybackRate'), 'narrationPlaybackRate must be between 0.5 and 2');
       }
