@@ -7,7 +7,7 @@
 - Gamma / ChatGPT / Gemini PDF pages and individual image uploads in order.
 - Match images to scenes by index or manually adjust each scene.
 - Voice for each scene using optional edge-tts running on your Windows machine (requires Internet; sends narration text to the Edge speech service), or upload audio.
-- Recompute each scene length using the measured voice-file duration and the existing 1.2x narration playback rate.
+- Recompute each scene length from the measured voice-file duration at the clip's narrationPlaybackRate (Studio defaults to natural 1.0x).
 - Six-word timed captions; timing is estimated evenly within each scene, not forced speech recognition alignment.
 - Apply camera motion / transitions and match uploaded sound effects by cue name.
 - Background music at a reduced level while voice is speaking.
@@ -97,8 +97,9 @@ and acknowledging the applicable license.
 ## October 14 user-test improvements
 - The original Abekyo editor plays narration at 1.2x, which noticeably changes
   pace. Studio clips now explicitly render with narrationPlaybackRate: 1.0;
-  older Abekyo projects keep their previous playback behavior. Newly generated
-  Studio scene durations match the measured narration audio plus 0.25s.
+  unspecified-rate legacy clips now default to 1.0x as well, so legacy projects
+  that relied on an implicit 1.2x rate should explicitly set narrationPlaybackRate: 1.2.
+  Newly generated Studio scene durations match measured narration audio plus 0.25s.
 - Asset order: besides drag & drop and arrow controls, select a target number (#)
   directly in the asset thumbnail to move an image from position 11 to 1 at once.
 - The editor and subtitles, karaoke caption presets, emotional speech JSON and
