@@ -262,6 +262,10 @@
               }
             }
           }
+        },
+        "studioLayout": {
+          "type": "boolean",
+          "description": "Use a consistent fullscreen composition instead of legacy rotating product layouts (Studio defaults true)."
         }
       }
     },
