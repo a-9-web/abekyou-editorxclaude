@@ -220,3 +220,33 @@ describe('published schema stays in sync with the validator', () => {
     expect(schema.$defs.clip.required).toBeUndefined();
   });
 });
+
+
+describe('Task 3 — aligned subtitle render validation', () => {
+  it('accepts bounded word timelines and accent colors', () => {
+    const p = validProject();
+    p.subtitles[0] = {
+      ...p.subtitles[0],
+      wordTimings: [{ word: 'Hello', startMs: 500, endMs: 870 }],
+      accentColor: '#63e4a9',
+    } as typeof p.subtitles[0];
+    expect(validateProject(p).ok).toBe(true);
+  });
+
+  it('rejects malformed word timelines and accent styles before rendering', () => {
+    const p = validProject();
+    const candidate = p.subtitles[0] as Record<string, unknown>;
+    candidate.wordTimings = [{ word: 'Hello', startMs: -4, endMs: 500 }];
+    candidate.accentColor = 'url(javascript:alert(1))';
+    const bad = errorPaths(validateProject(p));
+    expect(bad).toContain('subtitles[0].wordTimings[0]');
+    expect(bad).toContain('subtitles[0].accentColor');
+  });
+
+  it('rejects oversized word arrays so rendering cannot traverse unbounded metadata', () => {
+    const p = validProject();
+    (p.subtitles[0] as Record<string, unknown>).wordTimings =
+      Array.from({ length: 101 }, (_, i) => ({ word: 'word', startMs: i * 30, endMs: i * 30 + 20 }));
+    expect(errorPaths(validateProject(p))).toContain('subtitles[0].wordTimings');
+  });
+});
