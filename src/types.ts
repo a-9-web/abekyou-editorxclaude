@@ -52,6 +52,7 @@ export interface VideoClip {
   index: number;
   totalClips?: number; // 総クリップ数
   imageEffect?: 'none' | 'kenBurns' | 'zoom' | 'pan' | 'zoomOut' | 'pulse'; // 画像アニメーション効果（デフォルト: 'none'）
+  studioSceneId?: string; // Stable Studio scene identity through editor reordering and duplicated clip names
   sfxUrl?: string; // Optional local sound effect played at the start of the clip
   sfxVolume?: number; // 0-1 sound effect mix level
   visualCues?: ClipVisualCue[]; // Editorial motion and accent overlays on an existing image
