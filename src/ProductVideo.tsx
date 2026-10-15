@@ -14,6 +14,7 @@ import { Subtitle } from './Subtitle';
 import { TimeBasedSubtitle } from './TimeBasedSubtitle';
 import { ClipTransition } from './Transitions';
 import { ImageWithEffects } from './ImageEffects';
+import { VisualCues } from './VisualCues';
 import { LayoutTemplate, LayoutTemplate as LayoutTemplateType } from './LayoutTemplates';
 /** Only local uploaded sound effects may be played in a scene. */
 function localSfxSrc(url: string): string {
@@ -426,12 +427,14 @@ const VideoClipComponent: React.FC<VideoClipComponentProps> = ({
             }
             
             return (
-              <ImageWithEffects 
-                imageUrl={imageUrl} 
-                effect={imageEffect}
-                scale={scale}
-                position={position}
-              />
+              <VisualCues cues={clip.visualCues}>
+                <ImageWithEffects
+                  imageUrl={imageUrl}
+                  effect={clip.visualCues?.length ? 'none' : imageEffect}
+                  scale={scale}
+                  position={position}
+                />
+              </VisualCues>
             );
           })()}
 
