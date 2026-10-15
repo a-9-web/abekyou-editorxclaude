@@ -55,6 +55,7 @@ export interface VideoClip {
   sfxUrl?: string; // Optional local sound effect played at the start of the clip
   sfxVolume?: number; // 0-1 sound effect mix level
   visualCues?: ClipVisualCue[]; // Editorial motion and accent overlays on an existing image
+  studioLayout?: boolean; // True uses distraction-free fullscreen instead of alternating product templates
   narrationPlaybackRate?: number; // Optional per-clip narration playback rate; Studio uses 1.0 for natural speech.
   audioStartTime?: number; // 音声の開始位置（秒、カット時に使用）
   transitionType?: TransitionType; // トランジションの種類（デフォルト: 'none'）
