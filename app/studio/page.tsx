@@ -108,6 +108,8 @@ export default function StudioPage() {
       if (Array.isArray(data.subtitleOverrides)) setSubtitleOverrides(data.subtitleOverrides as Subtitle[]);
       if (Array.isArray(data.sfxLibrary)) setSfxLibrary(data.sfxLibrary as StudioAsset[]);
       if (typeof data.bgmUrl === 'string') setBgmUrl(data.bgmUrl);
+      if (typeof data.bgmVolume === 'number' && Number.isFinite(data.bgmVolume))
+        setBgmVolume(Math.max(0, Math.min(1, data.bgmVolume)));
     } catch { /* malformed storage should never crash the production flow */ }
     finally { setHydrated(true); }
   }, []);
@@ -115,9 +117,9 @@ export default function StudioPage() {
     // Never overwrite a saved project with React's initial empty state before hydration.
     // This matters especially in Next.js development Strict Mode.
     if (!hydrated) return;
-    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides })); }
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleOverrides })); }
     catch { /* quota/private browsing: the in-memory project still works */ }
-  }, [hydrated, title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, subtitleOverrides]);
+  }, [hydrated, title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleOverrides]);
 
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
     if ('duration' in change || 'narration' in change) setSubtitleOverrides(null);
