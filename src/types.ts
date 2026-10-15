@@ -1,3 +1,5 @@
+import type { WordTiming } from '@/lib/studio/word-timings';
+
 export type VideoResolution = '720p' | '1080p';
 export type VideoAspectRatio = '16:9' | '9:16' | '1:1';
 
@@ -70,6 +72,9 @@ export interface Subtitle {
   text: string;
   startTime: number; // 開始時間（秒）
   endTime: number; // 終了時間（秒）
+  /** Exact absolute VIDEO-timeline word timestamps in milliseconds (optional). */
+  wordTimings?: WordTiming[];
+  accentColor?: string; // Channel's active spoken word color; only applied with valid timings
   position: 'top' | 'center' | 'bottom'; // 位置（後方互換性のため残す）
   fontSize: number; // フォントサイズ（プレビュー高さに対するパーセンテージ、例：5 = 5%）
   fontSizePercent?: number; // フォントサイズ（プレビュー高さに対するパーセンテージ、優先度: fontSizePercent > fontSize）
