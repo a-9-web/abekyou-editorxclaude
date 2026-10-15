@@ -1858,9 +1858,9 @@ export function VideoEditor({
       index: selectedClipIndex + 1,
       totalClips: clips.length + 1,
       // audioStartTime は「音声ファイル内の秒数」。タイムライン上の cutPosition 秒は
-      // 1.2倍速再生のぶんだけ多くファイルを消費するため、そのまま足すと
-      // 2つ目の冒頭でナレーションが約20%巻き戻って重複していた。
-      audioStartTime: originalAudioStartTime + timelineToAudioOffset(cutPosition),
+      // このクリップに設定された再生速度を使って音声ファイルの時間に変換する。
+      // デフォルトは通常速度 1.0x。
+      audioStartTime: originalAudioStartTime + timelineToAudioOffset(cutPosition, clip.narrationPlaybackRate ?? 1.0),
     };
     
     let updatedClips = [...clips];
@@ -1917,8 +1917,8 @@ export function VideoEditor({
       updatedClips[targetClipIndex] = {
         ...targetClip,
         duration: newDuration,
-        // タイムライン秒 → 音声ファイル秒への換算が必要（1.2倍速再生のため）。
-        audioStartTime: originalAudioStartTime + timelineToAudioOffset(cutPosition),
+        // タイムライン秒 → 音声ファイル秒にクリップ固有の速度で換算。
+        audioStartTime: originalAudioStartTime + timelineToAudioOffset(cutPosition, targetClip.narrationPlaybackRate ?? 1.0),
       };
       
       // インデックスを更新
@@ -1956,8 +1956,8 @@ export function VideoEditor({
           updatedClips[targetClipIndex] = {
             ...targetClip,
             duration: remainingDuration,
-            // タイムライン秒 → 音声ファイル秒への換算が必要（1.2倍速再生のため）。
-            audioStartTime: originalTargetAudioStartTime + timelineToAudioOffset(gapDuration),
+            // タイムライン秒 → 音声ファイル秒にクリップ固有の速度で換算。
+            audioStartTime: originalTargetAudioStartTime + timelineToAudioOffset(gapDuration, targetClip.narrationPlaybackRate ?? 1.0),
           };
         } else {
           // 現在のクリップを削除
@@ -2056,8 +2056,8 @@ export function VideoEditor({
           updatedClips[nextClipIndex - (newDuration > 0 ? 0 : 1)] = {
             ...nextClip,
             duration: remainingDuration,
-            // タイムライン秒 → 音声ファイル秒への換算が必要（1.2倍速再生のため）。
-            audioStartTime: originalNextAudioStartTime + timelineToAudioOffset(gapDuration),
+            // タイムライン秒 → 音声ファイル秒にクリップ固有の速度で換算。
+            audioStartTime: originalNextAudioStartTime + timelineToAudioOffset(gapDuration, nextClip.narrationPlaybackRate ?? 1.0),
           };
         } else {
           // 次のクリップを削除
