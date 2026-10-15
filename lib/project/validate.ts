@@ -303,6 +303,29 @@ export function validateProject(input: unknown): ValidationResult {
       if (sub.fontWeight !== undefined && (!isFiniteNumber(sub.fontWeight) || sub.fontWeight < 100 || sub.fontWeight > 900)) {
         err(at('fontWeight'), 'fontWeight must be a number between 100 and 900');
       }
+      if (sub.accentColor !== undefined &&
+          (typeof sub.accentColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(sub.accentColor))) {
+        err(at('accentColor'), 'accentColor must be a six-digit hex RGB color');
+      }
+      if (sub.wordTimings !== undefined) {
+        if (!Array.isArray(sub.wordTimings) || sub.wordTimings.length < 1 || sub.wordTimings.length > 100) {
+          err(at('wordTimings'), 'wordTimings must contain 1–100 word intervals');
+        } else {
+          let previousEnd = 0;
+          for (let j = 0; j < sub.wordTimings.length; j++) {
+            const word = sub.wordTimings[j];
+            if (!isRecord(word) || typeof word.word !== 'string' || word.word.length < 1 || word.word.length > 180 ||
+                !isFiniteNumber(word.startMs) || !isFiniteNumber(word.endMs) ||
+                word.startMs < 0 || word.endMs <= word.startMs ||
+                word.endMs > limits.maxTotalDurationSeconds * 1000 + 150 ||
+                (j && word.startMs < previousEnd - 50)) {
+              err(at('wordTimings[' + j + ']'), 'word timing must have text and ordered finite millisecond bounds');
+              break;
+            }
+            previousEnd = word.endMs;
+          }
+        }
+      }
     });
   }
 
