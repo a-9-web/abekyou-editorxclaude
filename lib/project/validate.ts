@@ -209,6 +209,9 @@ export function validateProject(input: unknown): ValidationResult {
       if (clip.transitionDuration !== undefined && (!isFiniteNumber(clip.transitionDuration) || clip.transitionDuration <= 0)) {
         err(at('transitionDuration'), 'transitionDuration must be a positive number (seconds)');
       }
+      if (clip.studioLayout !== undefined && typeof clip.studioLayout !== 'boolean') {
+        err(at('studioLayout'), 'studioLayout must be a boolean');
+      }
       if (clip.visualCues !== undefined) {
         const kinds = ['hold', 'zoom', 'highlight'];
         const focuses = ['left', 'center', 'right'];
