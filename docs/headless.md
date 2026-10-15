@@ -53,10 +53,10 @@ A minimal project:
 }
 ```
 
-> **Narration timing:** clip narration plays at **1.2× speed** in the renderer.
-> A clip with narration should have `duration = audioDurationSeconds / 1.2`, and
-> `audioStartTime` is measured in the audio file's own timebase (timeline
-> seconds × 1.2).
+> **Narration timing:** each clip plays at its own `narrationPlaybackRate` (default **1.0×**).
+> An untrimmed clip should use `duration = audioDurationSeconds / narrationPlaybackRate`.
+> `audioStartTime` is in source-audio seconds; a timeline trim offset advances
+> that source offset by `trimSeconds * clip.narrationPlaybackRate`.
 
 ## The three endpoints
 
