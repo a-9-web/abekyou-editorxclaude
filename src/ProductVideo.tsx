@@ -1,4 +1,4 @@
-import { debug, info, warn, logError } from '../lib/utils/logger.client';
+import { debug, warn, logError } from '../lib/utils/logger.client';
 
 import React from 'react';
 import {
