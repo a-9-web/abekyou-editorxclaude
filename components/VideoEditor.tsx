@@ -265,6 +265,12 @@ export function VideoEditor({
   useEffect(() => {
     const newSubtitles = structuredClone(initialSubtitles);
     if (JSON.stringify(newSubtitles) === JSON.stringify(initialSubtitlesRef.current)) return;
+    // An empty incoming snapshot is not an instruction to delete a nonempty
+    // live track. Deliberate subtitle deletion is an editor action instead.
+    if (newSubtitles.length === 0 && subtitles.length > 0) {
+      debug('[VideoEditor] Ignored transient empty subtitle snapshot.');
+      return;
+    }
     if (JSON.stringify(subtitles) !== JSON.stringify(initialSubtitlesRef.current)) {
       debug('[VideoEditor] Kept locally edited subtitles; ignored changed incoming snapshot.');
       return;
