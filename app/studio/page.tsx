@@ -15,7 +15,7 @@ import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
 import { uploadFile } from '@/lib/utils/uploadFile';
 import {
   directorPrompt, draftFromScript, durationForNarrationFile, parseDirectorPlan,
-  sceneToClips, scenesToSubtitles,
+  sceneToClips, scenesToSubtitles, splitStudioScenesForEdgeTts, splitNarrationForEdgeTts,
   type StudioAsset, type StudioScene, type SceneEffect, type SceneTransition,
 } from '@/lib/studio/plan';
 
@@ -361,37 +361,48 @@ export default function StudioPage() {
   const regenerateSceneVoice = async (index: number) => {
     if (busy || !scenes[index]) return;
     setBusy(true); setApproved(false); setError('');
-    setStatus('Regenerating voice for scene ' + (index + 1) + '…');
     try {
-      const response = await fetch('/api/studio/voice', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: scenes[index].narration, voice }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.url) throw new Error(String(result.error || 'Voice generation failed'));
-      const duration = await mediaDuration(result.url);
-      setScenes(previous => previous.map((item, i) => i === index
-        ? { ...item, audioUrl: result.url, duration: durationForNarrationFile(duration) } : item));
-      setSubtitleOverrides(null);
-      setStatus('Scene ' + (index + 1) + ' voice regenerated; all other narration kept.');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    } finally { setBusy(false); }
+      // A user may have edited narration after importing a safe scene plan.
+      // Normalize AGAIN at this last boundary, before any Edge TTS request.
+      const working = splitStudioScenesForEdgeTts(scenes);
+      const first = working.findIndex(scene => scene.id === scenes[index].id);
+      const count = splitNarrationForEdgeTts(scenes[index].narration).length;
+      if (first < 0 || count < 1) throw new Error('Scene has no narration.');
+      if (working.length !== scenes.length) { setScenes([...working]); setSubtitleOverrides(null); }
+      for (let part = 0; part < count; part++) {
+        const sceneIndex = first + part;
+        setStatus('Generating scene ' + (index + 1) + ' narration part ' + (part + 1) + '/' + count + '…');
+        const response = await fetch('/api/studio/voice', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: working[sceneIndex].narration, voice }),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.url) throw new Error(String(result.error || 'Voice generation failed'));
+        const duration = await mediaDuration(result.url);
+        working[sceneIndex] = { ...working[sceneIndex], audioUrl: result.url, duration: durationForNarrationFile(duration) };
+        setScenes([...working]);
+        setSubtitleOverrides(null);
+      }
+      setStatus('Scene ' + (index + 1) + ' narration generated; unrelated narration retained.');
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
   };
 
   const generateVoices = async () => {
     if (!scenes.length || busy) return;
     setBusy(true); setApproved(false); setError('');
     try {
+      const resultScenes = splitStudioScenesForEdgeTts(scenes);
+      // Keep the normalized story visible even if a later TTS request fails.
       // Sequential jobs avoid overwhelming Edge TTS and the laptop.
-      const resultScenes = [...scenes];
+      if (resultScenes.length !== scenes.length) { setScenes([...resultScenes]); setSubtitleOverrides(null); }
       for (let i = 0; i < resultScenes.length; i++) {
         setStatus('Generating narration ' + (i + 1) + '/' + resultScenes.length + '…');
         const res = await fetch('/api/studio/voice', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text: resultScenes[i].narration, voice }),
         });
-        const body = await res.json();
+        const body = await res.json().catch(() => ({}));
         if (!res.ok || !body.url) throw new Error('Scene ' + (i + 1) + ': ' + (body.error || 'Voice generation failed'));
         const length = await mediaDuration(body.url);
         resultScenes[i] = { ...resultScenes[i], audioUrl: body.url, duration: durationForNarrationFile(length) };
