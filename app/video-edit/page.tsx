@@ -48,7 +48,7 @@ export default function VideoEditPage() {
   const setVideoUrl = useAppStore((s) => s.setVideoUrl);
 
   const [mounted, setMounted] = useState(false);
-  const [subtitles, setSubtitles] = useState<Subtitle[]>(studioSubtitles);
+  const [, setSubtitles] = useState<Subtitle[]>(studioSubtitles);
   const [rendering, setRendering] = useState(false);
   const [renderStatus, setRenderStatus] = useState<RenderStatus>({
     phase: 'idle',
