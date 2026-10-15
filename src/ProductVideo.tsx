@@ -84,7 +84,7 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, 
     const transitionType: TransitionType = clip.transitionType || 'none';
     
     // レイアウトテンプレートを選択（控えめなレイアウト）
-    const layoutTemplate = layoutTemplates[index % layoutTemplates.length];
+    const layoutTemplate: LayoutTemplateType = clip.studioLayout ? 'fullscreen' : layoutTemplates[index % layoutTemplates.length];
     
     // トランジション時間（クリップ設定またはデフォルト）
     // transitionTypeが'none'の場合でも、デフォルト値を設定（エラー防止）
