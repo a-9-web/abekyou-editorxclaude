@@ -108,6 +108,19 @@ export function mergeEditorDraft(
       visualCues: clip.visualCues !== undefined
         ? structuredClone(clip.visualCues)
         : old?.visualCues !== undefined ? structuredClone(old.visualCues) : undefined,
+      // Clip-only settings: write back actual edits, but avoid introducing
+      // synthetic defaults into an otherwise unchanged StudioScene.
+      ...(clip.narrationPlaybackRate !== undefined &&
+        (old?.narrationPlaybackRate !== undefined || clip.narrationPlaybackRate !== 1)
+        ? { narrationPlaybackRate: clip.narrationPlaybackRate } : {}),
+      ...(clip.audioStartTime !== undefined ? { audioStartTime: clip.audioStartTime } : {}),
+      ...(clip.sfxVolume !== undefined && (old?.sfxVolume !== undefined || clip.sfxVolume !== 0.5)
+        ? { sfxVolume: clip.sfxVolume } : {}),
+      ...(clip.transitionDuration !== undefined &&
+        (old?.transitionDuration !== undefined || clip.transitionDuration !== 0.5)
+        ? { transitionDuration: clip.transitionDuration } : {}),
+      ...(clip.scale !== undefined ? { scale: clip.scale } : {}),
+      ...(clip.position !== undefined ? { position: { ...clip.position } } : {}),
     };
   });
 
