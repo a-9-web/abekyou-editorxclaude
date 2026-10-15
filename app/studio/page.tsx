@@ -537,7 +537,7 @@ export default function StudioPage() {
                 <button onClick={() => void navigator.clipboard.writeText(visionDirection.needs.map(n => 'Scene ' + (n.sceneIndex + 1) + ' [' + n.kind + ']: ' + n.prompt).join('\n\n')).then(() => setStatus('Missing/variation asset prompts copied.')).catch(() => setError('Clipboard not available.'))} className="mt-3 rounded-lg border border-amber-400/40 px-3 py-2 text-xs">Copy required asset prompts</button>
               </div>}
               {(visionMatches.length > 0 || visionDirection.cues.length > 0) && <div className="mt-3 border-t border-white/10 pt-3">
-                <p className="mb-2 text-sm text-white">AI suggestions — review before changing your scene assignments:</p>
+                <p className="mb-2 text-sm text-white">AI suggestions — review camera beats and asset matches before applying:</p>
                 <div className="max-h-52 overflow-y-auto space-y-2">
                   {visionMatches.map(m => <p key={m.assetIndex} className="text-xs text-slate-300">
                     <span className="font-medium text-cyan-300">Image {m.assetIndex + 1} → {m.sceneIndex === null ? 'Unmatched' : 'Scene ' + (m.sceneIndex + 1)}</span>
