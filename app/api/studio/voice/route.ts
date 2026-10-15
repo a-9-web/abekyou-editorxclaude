@@ -54,8 +54,11 @@ export async function POST(request: NextRequest) {
     await mkdir(outputDir, { recursive: true });
     // Each argument is passed directly to Python, never to a shell.
     const python = process.env.EDGE_TTS_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-    await run(python, ['-m', 'edge_tts', '--voice', voice, '--text', text,
-      '--write-media', outputPath, '--write-subtitles', subtitlePath, '--words-in-cue', '1'], {
+    // Current edge-tts CLI defaults to SentenceBoundary and removed the old
+    // --words-in-cue flag. The Python bridge explicitly requests WordBoundary.
+    const bridge = path.join(process.cwd(), 'scripts', 'edge_word_tts.py');
+    await run(python, [bridge, '--voice', voice, '--text', text,
+      '--write-media', outputPath, '--write-subtitles', subtitlePath], {
       timeout: 90000, maxBuffer: 128 * 1024, windowsHide: true,
     });
     const result = await stat(outputPath);
