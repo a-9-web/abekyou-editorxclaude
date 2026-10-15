@@ -84,28 +84,50 @@ export function parseDirectorPlan(input: string): StudioPlan {
       ? value.duration : estimatedDuration(narration);
     const effect = EFFECTS.find(x => x === value.effect) ?? 'kenBurns';
     const transition = TRANSITIONS.find(x => x === value.transition) ?? (index === 0 ? 'none' : 'fade');
+    // Optional small editorial beats. No new media is generated or assumed.
+    const visualCues = Array.isArray(value.visualCues) ? value.visualCues.slice(0, 8).flatMap((cue): ClipVisualCue[] => {
+      if (!isObject(cue) || !['hold', 'zoom', 'highlight'].includes(String(cue.kind)) ||
+          !['left', 'center', 'right'].includes(String(cue.focus)) ||
+          typeof cue.start !== 'number' || typeof cue.end !== 'number' ||
+          !Number.isFinite(cue.start) || !Number.isFinite(cue.end) ||
+          cue.start < 0 || cue.end > 1 || cue.end - cue.start < 0.06) return [];
+      return [{
+        kind: cue.kind as ClipVisualCue['kind'], focus: cue.focus as ClipVisualCue['focus'],
+        color: ['green','red','yellow','blue'].includes(String(cue.color))
+          ? cue.color as ClipVisualCue['color'] : 'yellow',
+        start: cue.start, end: cue.end,
+      }];
+    }) : [];
     return {
       id: 'scene-' + (index + 1), title: asString(value.title, 100) || 'Scene ' + (index + 1),
       narration, visualPrompt: asString(value.visualPrompt, 1200), visualIndex, duration, effect, transition,
-      sfx: asString(value.sfx, 100), imageUrl: '', audioUrl: '', sfxUrl: '',
+      sfx: asString(value.sfx, 100), imageUrl: '', audioUrl: '', sfxUrl: '', visualCues,
     };
   });
   return { title: asString(data.title, 150) || 'Untitled Story', scenes };
 }
-export function directorPrompt(title: string, script: string, assetCount: number): string {
+export function directorPrompt(title: string, script: string, assetCount: number, style = 'stickman'): string {
+  const isStickman = /stickman|stick.figure|2D illustration/i.test(style);
   return [
-    'Act as a professional animation director and editor for an original YouTube psychology/storytelling video.',
-    'Output ONLY valid JSON, no markdown. Follow the script faithfully; do not add unsupported factual claims.',
-    'Break the script into meaningful visual scenes (maximum 80). Keep the original content and sequence.',
-    'Each scene: title, narration (verbatim script segment), visualPrompt (specific illustration with continuity), visualIndex (0-based image/PDF page index), duration (2–120 seconds), effect (none,kenBurns,zoom,pan,zoomOut,pulse), transition (none,fade,slideLeft,slideRight,zoomIn,zoomOut,crossfade), sfx (short sound effect keyword, or empty string).',
-    'Use purposeful movements and emotional staging; avoid random effects.',
-    'Uploaded visual asset count: ' + assetCount + '. If assets exist, assign their visualIndex in ascending order. Otherwise assign sequential placeholder indices.',
-    'For consistent stickman style: Alex = white oval head, three short black hairs, blue hoodie, black stick limbs, white sneakers; Comfort Brain = orange. No captions embedded in the picture.',
-    'Required output shape: {"title":"My story","scenes":[{"title":"Hook","narration":"Exact script excerpt","visualPrompt":"Visual scene description","visualIndex":0,"duration":6,"effect":"kenBurns","transition":"none","sfx":"whoosh"}]}',
-    'VIDEO TITLE: ' + (title.trim() || 'Untitled Story'),
+    'You are a professional DIRECTOR for ANY YouTube genre. Work in this project visual style: ' + style + '.',
+    'Produce an ORIGINAL, high-retention edit plan. Never assume the genre is psychology.',
+    'Break the entire script into concise, meaningful narration scenes; preserve the exact narration sequence and every word (max 80 scenes).',
+    'A new SPOKEN BEAT is not necessarily a NEW IMAGE. Reuse the same base art with subtle image motion or tint where it supports the story.',
+    'Within any scene, you may add visualCues: an array (max 8) of {"kind":"zoom|highlight|hold","focus":"left|center|right","color":"green|red|yellow|blue","start":0.2,"end":0.5}.',
+    'These cues describe fractions of the existing scene duration, 0..1. Zoom and tint alter PRESENTATION, not objects.',
+    'A phone screen switching off, body pose changing, hand moving or expression changing requires an illustration variation or editable overlay; cannot be faked with camera zoom.',
+    'Prefer 1 original asset plus 2 camera/focus beats over 3 near-identical generated images where possible.',
+    'Do not force constant motion. Target meaningful changes of attention around 2–6 seconds in energetic content, but keep stillness when emotionally appropriate.',
+    'No invented narration. Do not output audioUrl/imageUrl. Select a 0-based visualIndex for each existing asset when known.',
+    'Scene required fields: title, narration, visualPrompt, visualIndex, duration (seconds), effect (none|kenBurns|zoom|pan|zoomOut|pulse), transition (none|fade|slideLeft|slideRight|zoomIn|zoomOut|crossfade), sfx (cue or empty string). visualCues optional.',
+    'Uploaded assets: ' + assetCount + '. When assets are not supplied, visualIndex values are provisional, and your prompts are plans, not actual generated images.',
+    isStickman ? 'Visual continuity for THIS stickman channel only: Alex has white oval head, three black hairs, blue hoodie, black stick limbs and white sneakers; Comfort Brain is orange. Do not introduce either unless they appear in the script.' : 'Preserve relevant style and character continuity; do not introduce cartoon characters unless requested.',
+    'Return ONLY JSON: {"title":"Video title","scenes":[{"title":"Hook","narration":"Exact words","visualPrompt":"Shot description","visualIndex":0,"duration":6,"effect":"none","transition":"none","sfx":"","visualCues":[{"kind":"zoom","focus":"left","color":"yellow","start":0.45,"end":0.85}]}]}',
+    'TITLE:', title || 'Untitled video',
     'SCRIPT:', script.trim(),
   ].join('\n\n');
 }
+
 export function sceneToClips(scenes: StudioScene[], assets: StudioAsset[]): VideoClip[] {
   return scenes.map((scene, index) => ({
     plotName: scene.title, text: '',
