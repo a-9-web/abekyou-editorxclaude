@@ -23,19 +23,16 @@ export const VIDEO_FPS = 30;
 export const DEFAULT_CLIP_DURATION_SECONDS = 3.0;
 
 /**
- * Narration is played faster than real time while the scene still lasts
- * `clip.duration` seconds of timeline. Consequently one second of timeline
- * consumes NARRATION_PLAYBACK_RATE seconds of the audio file, and any code
- * converting a timeline offset into an `audioStartTime` (which is measured in
- * the audio file's own timebase) must scale by this factor. Cutting a clip at
- * t seconds used to set `audioStartTime += t`, which replayed ~20% of the
- * narration at the start of the second half.
+ * Convert a local clip-timeline offset into source-audio seconds. Require
+ * the actual playback rate of the clip: there is no global 1.2x fallback.
+ * New Studio clips are 1.0x; clips with a custom rate retain their own pace.
  */
-export const NARRATION_PLAYBACK_RATE = 1.2;
-
-/** Timeline seconds → seconds consumed of the narration audio file. */
-export function timelineToAudioOffset(timelineSeconds: number): number {
-  return timelineSeconds * NARRATION_PLAYBACK_RATE;
+export function timelineToAudioOffset(timelineSeconds: number, narrationPlaybackRate: number): number {
+  if (!Number.isFinite(timelineSeconds) || timelineSeconds < 0 ||
+      !Number.isFinite(narrationPlaybackRate) || narrationPlaybackRate <= 0) {
+    throw new RangeError('Timeline offset must be nonnegative and the narration playback rate must be positive.');
+  }
+  return timelineSeconds * narrationPlaybackRate;
 }
 
 export interface ClipFrameSpan {
