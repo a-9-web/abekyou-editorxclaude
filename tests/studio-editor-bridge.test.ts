@@ -157,6 +157,19 @@ describe('Task 2 — Studio ↔ Editor lossless scene round-trip', () => {
     expect(result.scenes[1].narration).toBe(originalScene.narration);
   });
 
+  it('keeps duplicated scene IDs stable across multiple saves of an open editor', () => {
+    const draft = project();
+    const [clip] = sceneToClips(draft.scenes, draft.assets);
+    const editorClips = [clip, { ...clip, index: 1 }];
+    const first = mergeEditorDraft(draft, editorClips, [subtitle])!;
+    const synchronizedClips = editorClips.map((entry, index) => ({
+      ...entry, studioSceneId: first.scenes[index].id,
+    }));
+    const second = mergeEditorDraft(first, synchronizedClips, [subtitle])!;
+    expect(second.scenes.map(s => s.id)).toEqual(first.scenes.map(s => s.id));
+    expect(second.scenes).toStrictEqual(first.scenes);
+  });
+
   it('allows intentional scene deletion without reusing deleted scene IDs', () => {
     const second = { ...structuredClone(originalScene), id: 'second', narration: 'Second.' };
     const draft = project([originalScene, second]);
