@@ -211,7 +211,7 @@ export function directorPrompt(title: string, script: string, assetCount: number
 
 export function sceneToClips(scenes: StudioScene[], assets: StudioAsset[]): VideoClip[] {
   return scenes.map((scene, index) => ({
-    plotName: scene.title, text: '',
+    studioSceneId: scene.id, plotName: scene.title, text: '',
     imageUrl: scene.imageUrl || (scene.visualIndex !== null ? assets[scene.visualIndex]?.url : '') || null,
     audioUrl: scene.audioUrl, narrationPlaybackRate: 1.0, duration: scene.duration, index, totalClips: scenes.length,
     imageEffect: scene.effect, transitionType: scene.transition, transitionDuration: 0.5,
