@@ -134,7 +134,7 @@ export function sceneToClips(scenes: StudioScene[], assets: StudioAsset[]): Vide
     imageUrl: scene.imageUrl || (scene.visualIndex !== null ? assets[scene.visualIndex]?.url : '') || null,
     audioUrl: scene.audioUrl, narrationPlaybackRate: 1.0, duration: scene.duration, index, totalClips: scenes.length,
     imageEffect: scene.effect, transitionType: scene.transition, transitionDuration: 0.5,
-    sfxUrl: scene.sfxUrl, sfxVolume: 0.5, visualCues: scene.visualCues || [],
+    sfxUrl: scene.sfxUrl, sfxVolume: 0.5, visualCues: scene.visualCues || [], studioLayout: true,
   }));
 }
 export function scenesToSubtitles(scenes: StudioScene[]): Subtitle[] {
