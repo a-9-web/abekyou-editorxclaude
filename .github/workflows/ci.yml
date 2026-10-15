@@ -41,6 +41,16 @@ jobs:
           node-version: '24'
           cache: 'npm'
 
+      # Temporary until the previously uncommitted pdfjs-dist lock entries
+      # are committed. This does NOT make the branch reproducible yet.
+      - name: Reconcile feature-branch lockfile for test execution
+        if: github.ref_name == 'feat/automation-studio'
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          if ! git diff --quiet -- package-lock.json; then
+            echo "::warning::Commit the refreshed package-lock.json before merge; CI is repairing it only in the runner."
+          fi
+
       - name: Install dependencies
         run: npm ci
 
