@@ -108,7 +108,8 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, 
         durationInFrames={durationInFrames}
       >
         <VideoClipComponent 
-          clip={clip} 
+          clip={clip}
+          sceneDurationFrames={durationInFrames} 
           transitionType={transitionType}
           transitionDuration={transitionDuration}
           layoutTemplate={layoutTemplate}
@@ -357,6 +358,7 @@ interface VideoClipComponentProps {
   audioPlaybackRate: number;
   audioEnabled: boolean;
   imageEffect: 'none' | 'kenBurns' | 'zoom' | 'pan' | 'zoomOut' | 'pulse';
+  sceneDurationFrames: number;
   subtitleAudioVolume?: number; // 字幕読み上げの音量
   scale?: number; // 画像のスケール
   position?: { x: number; y: number }; // 画像の位置
@@ -364,6 +366,7 @@ interface VideoClipComponentProps {
 
 const VideoClipComponent: React.FC<VideoClipComponentProps> = ({ 
   clip, 
+  sceneDurationFrames,
   transitionType,
   transitionDuration,
   layoutTemplate,
@@ -427,7 +430,7 @@ const VideoClipComponent: React.FC<VideoClipComponentProps> = ({
             }
             
             return (
-              <VisualCues cues={clip.visualCues}>
+              <VisualCues cues={clip.visualCues} durationFrames={sceneDurationFrames}>
                 <ImageWithEffects
                   imageUrl={imageUrl}
                   effect={clip.visualCues?.length ? 'none' : imageEffect}
