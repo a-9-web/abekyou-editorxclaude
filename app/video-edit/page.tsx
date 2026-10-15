@@ -182,19 +182,38 @@ export default function VideoEditPage() {
   };
 
   const handleSaveDraft = async (subs: Subtitle[]) => {
-    // Copy editable timeline back into the Studio draft before navigating away.
+    // The store contains the active subtitle track originally sent by Studio.
+    // An empty editor array may reflect a transient hydration/reset problem.
+    const current = useAppStore.getState();
     const raw = window.localStorage.getItem(STUDIO_STORAGE_KEY);
-    if (!raw) {
-      setStudioSubtitles(subs);
-      setSubtitles(subs);
-      return;
-    }
     try {
-      const draft = mergeEditorDraft(JSON.parse(raw), useAppStore.getState().clips, subs);
+      const saved = raw ? JSON.parse(raw) as Record<string, unknown> : null;
+      const priorSubtitles = saved && Array.isArray(saved.subtitleOverrides)
+        ? saved.subtitleOverrides as Subtitle[] : current.studioSubtitles;
+      let allowEmptySubtitles = false;
+      if (subs.length === 0 && priorSubtitles.length > 0) {
+        allowEmptySubtitles = window.confirm(
+          'The editor currently has no subtitles. Delete ALL existing captions from this project? Cancel preserves the previous subtitle track.',
+        );
+      }
+      if (!raw) {
+        // Legacy-editor-only projects have no Studio manifest to update.
+        const safeSubtitles = subs.length > 0 || allowEmptySubtitles ? subs : priorSubtitles;
+        setStudioSubtitles(safeSubtitles);
+        setSubtitles(safeSubtitles);
+        return;
+      }
+      const draft = mergeEditorDraft(saved, current.clips, subs, {
+        bgmUrl: current.bgmUrl,
+        bgmVolume: current.bgmVolume,
+        previousSubtitles: priorSubtitles,
+        allowEmptySubtitles,
+      });
       if (!draft) throw new Error('Invalid Studio draft format');
       window.localStorage.setItem(STUDIO_STORAGE_KEY, JSON.stringify(draft));
-      setStudioSubtitles(subs);
-      setSubtitles(subs);
+      const preservedSubtitles = draft.subtitleOverrides ?? [];
+      setStudioSubtitles(preservedSubtitles);
+      setSubtitles(preservedSubtitles);
     } catch (error) {
       throw new Error('Could not save back to Studio: ' + (error instanceof Error ? error.message : String(error)));
     }
