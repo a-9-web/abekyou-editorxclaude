@@ -259,34 +259,22 @@ export function VideoEditor({
     }
   }, [clips]); // 依存配列を最小限に
 
-  // initialSubtitlesが変更された場合（完成動画が読み込まれた場合）に字幕を更新
+  // An incoming subtitle prop is a project snapshot, not an instruction to
+  // overwrite the editor's live subtitle track. New array identities happen
+  // frequently during navigation; never discard actual unsaved edits.
   useEffect(() => {
-    // initialSubtitlesが変更された場合は、常に字幕を更新
-    // 空の配列の場合はクリア、それ以外の場合は設定
-    const newSubtitles = JSON.parse(JSON.stringify(initialSubtitles));
-    
-    // 前のプロジェクトの字幕が残らないように、必ず新しい配列で置き換える
+    const newSubtitles = structuredClone(initialSubtitles);
+    if (JSON.stringify(newSubtitles) === JSON.stringify(initialSubtitlesRef.current)) return;
+    if (JSON.stringify(subtitles) !== JSON.stringify(initialSubtitlesRef.current)) {
+      debug('[VideoEditor] Kept locally edited subtitles; ignored changed incoming snapshot.');
+      return;
+    }
     setSubtitles(newSubtitles);
-    
-    // 初期状態も更新
     initialSubtitlesRef.current = newSubtitles;
-    
-    // 選択状態もクリア（新しいプロジェクトに切り替わった場合）
-    if (initialSubtitles.length === 0) {
+    if (newSubtitles.length === 0) {
       setSelectedSubtitleIds([]);
       setShowSubtitleEditor(false);
     }
-    
-    debug('[VideoEditor] initialSubtitlesが変更されました:', {
-      count: initialSubtitles.length,
-      isArray: Array.isArray(initialSubtitles),
-      subtitles: initialSubtitles,
-      previousCount: subtitles.length,
-      hasVideoUrl: !!videoUrl,
-    });
-    
-    // 字幕シーケンスが存在する場合は、自動的に字幕編集パネルを表示しない
-    // （ユーザーが手動で選択する必要がある）
   }, [initialSubtitles]);
 
   // 外部から受け取ったBGM URLが変更されたときに内部状態を更新
