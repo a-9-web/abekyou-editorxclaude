@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, useCurrentFrame } from 'remotion';
 import type { ClipVisualCue } from './types';
 
 const tintRGB = {
@@ -15,12 +15,13 @@ const anchor = { left: '25%', center: '50%', right: '75%' } as const;
  * A cue is a fraction of the scene, so it also works before word-level audio
  * alignment arrives. The Remotion preview and export use the same component.
  */
-export const VisualCues: React.FC<{ cues?: ClipVisualCue[]; children: React.ReactNode }> = ({
-  cues, children,
+export const VisualCues: React.FC<{ cues?: ClipVisualCue[]; durationFrames: number; children: React.ReactNode }> = ({
+  cues, durationFrames, children,
 }) => {
   const frame = useCurrentFrame();
-  const { durationInFrames } = useVideoConfig();
-  const fraction = durationInFrames > 0 ? frame / durationInFrames : 0;
+  // useVideoConfig().durationInFrames is the FULL composition duration, not
+  // guaranteed to be this Sequence's duration. Pass the clip length explicitly.
+  const fraction = durationFrames > 0 ? frame / durationFrames : 0;
   const active = cues?.find(c => fraction >= c.start && fraction < c.end);
   const strength = active ? Math.max(0, Math.min(
     1, (fraction - active.start) / 0.07, (active.end - fraction) / 0.07,
