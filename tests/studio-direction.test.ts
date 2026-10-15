@@ -28,7 +28,7 @@ describe('low-cost image reuse director', () => {
       { sceneIndex: 0, kind: 'javascript', focus: 'left', color: 'red', start: 0, end: 1 },
       { sceneIndex: 0, kind: 'zoom', focus: 'left', color: 'red', start: 0.9, end: 0.1 },
     ], needs: [{ sceneIndex: -1, kind: 'newAsset', prompt: 'x' }] }, 2, 1);
-    expect(parsed).toEqual({ cues: [], needs: [] });
+    expect(parsed).toEqual({ cues: [], needs: [], cuts: [] });
   });
 
   it('permits an AI-generated scene plan to directly include motion cues', () => {
