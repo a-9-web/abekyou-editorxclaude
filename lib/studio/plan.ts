@@ -93,6 +93,13 @@ export interface StudioScene {
   audioUrl: string;
   sfxUrl: string;
   visualCues?: ClipVisualCue[];
+  // Existing advanced-editor clip properties must round-trip through Studio.
+  narrationPlaybackRate?: number;
+  audioStartTime?: number;
+  sfxVolume?: number;
+  transitionDuration?: number;
+  scale?: number;
+  position?: { x: number; y: number };
 }
 
 export interface StudioPlan { title: string; scenes: StudioScene[]; }
@@ -213,9 +220,13 @@ export function sceneToClips(scenes: StudioScene[], assets: StudioAsset[]): Vide
   return scenes.map((scene, index) => ({
     studioSceneId: scene.id, plotName: scene.title, text: '',
     imageUrl: scene.imageUrl || (scene.visualIndex !== null ? assets[scene.visualIndex]?.url : '') || null,
-    audioUrl: scene.audioUrl, narrationPlaybackRate: 1.0, duration: scene.duration, index, totalClips: scenes.length,
-    imageEffect: scene.effect, transitionType: scene.transition, transitionDuration: 0.5,
-    sfxUrl: scene.sfxUrl, sfxVolume: 0.5, visualCues: scene.visualCues || [], studioLayout: true,
+    audioUrl: scene.audioUrl, narrationPlaybackRate: scene.narrationPlaybackRate ?? 1.0,
+    audioStartTime: scene.audioStartTime, duration: scene.duration, index, totalClips: scenes.length,
+    imageEffect: scene.effect, transitionType: scene.transition,
+    transitionDuration: scene.transitionDuration ?? 0.5,
+    scale: scene.scale, position: scene.position,
+    sfxUrl: scene.sfxUrl, sfxVolume: scene.sfxVolume ?? 0.5,
+    visualCues: scene.visualCues || [], studioLayout: true,
   }));
 }
 export function scenesToSubtitles(scenes: StudioScene[]): Subtitle[] {
