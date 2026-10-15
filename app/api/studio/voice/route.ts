@@ -2,10 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, stat, unlink } from 'node:fs/promises';
+import { mkdir, stat, unlink, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { explainVoiceFailure } from '@/lib/studio/voice-errors';
 import { EDGE_TTS_MAX_SEGMENT_CHARS } from '@/lib/studio/plan';
+import { parseEdgeWordSubtitles } from '@/lib/studio/word-timings';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -48,16 +49,23 @@ export async function POST(request: NextRequest) {
   const filename = 'studio-' + randomUUID() + '.mp3';
   const outputDir = path.join(process.cwd(), 'public', 'uploads', 'audio');
   const outputPath = path.join(outputDir, filename);
+  const subtitlePath = path.join(outputDir, filename.replace(/\.mp3$/, '.srt'));
   try {
     await mkdir(outputDir, { recursive: true });
     // Each argument is passed directly to Python, never to a shell.
     const python = process.env.EDGE_TTS_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-    await run(python, ['-m', 'edge_tts', '--voice', voice, '--text', text, '--write-media', outputPath], {
+    await run(python, ['-m', 'edge_tts', '--voice', voice, '--text', text,
+      '--write-media', outputPath, '--write-subtitles', subtitlePath, '--words-in-cue', '1'], {
       timeout: 90000, maxBuffer: 128 * 1024, windowsHide: true,
     });
     const result = await stat(outputPath);
     if (result.size < 100) throw new Error('TTS did not create a usable audio file.');
-    return NextResponse.json({ url: '/uploads/audio/' + filename, size: result.size });
+    // Missing or malformed boundary metadata MUST NOT discard valid MP3 audio.
+    // Do not retain extra caption files; Studio persists only the parsed data.
+    const srt = await readFile(subtitlePath, 'utf8').catch(() => '');
+    const words = parseEdgeWordSubtitles(srt);
+    return NextResponse.json({ url: '/uploads/audio/' + filename, size: result.size,
+      words, wordTimingStatus: words.length ? 'aligned' : 'unavailable' });
   } catch (error) {
     await unlink(outputPath).catch(() => {});
     // Never log execFile's error.message: it includes the full --text script.
@@ -66,6 +74,7 @@ export async function POST(request: NextRequest) {
     console.warn('[studio/voice] TTS generation failed:', failure.code);
     return NextResponse.json(failure, { status: 503 });
   } finally {
+    await unlink(subtitlePath).catch(() => {});
     generating = false;
   }
 }
