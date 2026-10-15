@@ -79,6 +79,7 @@ export default function StudioPage() {
   const [sfxLibrary, setSfxLibrary] = useState<StudioAsset[]>([]);
   const [bgmUrl, setBgmUrl] = useState('');
   const [bgmVolume, setBgmVolume] = useState(0.22);
+  const [subtitleAccentColor, setSubtitleAccentColor] = useState('#a5b4fc');
   const [voice, setVoice] = useState('en-US-GuyNeural');
   const [voiceSampleUrl, setVoiceSampleUrl] = useState('');
   const [geminiVoiceSampleUrl, setGeminiVoiceSampleUrl] = useState('');
@@ -108,6 +109,8 @@ export default function StudioPage() {
       if (Array.isArray(data.subtitleOverrides)) setSubtitleOverrides(data.subtitleOverrides as Subtitle[]);
       if (Array.isArray(data.sfxLibrary)) setSfxLibrary(data.sfxLibrary as StudioAsset[]);
       if (typeof data.bgmUrl === 'string') setBgmUrl(data.bgmUrl);
+      if (typeof data.subtitleAccentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(data.subtitleAccentColor))
+        setSubtitleAccentColor(data.subtitleAccentColor);
       if (typeof data.bgmVolume === 'number' && Number.isFinite(data.bgmVolume))
         setBgmVolume(Math.max(0, Math.min(1, data.bgmVolume)));
     } catch { /* malformed storage should never crash the production flow */ }
@@ -117,18 +120,22 @@ export default function StudioPage() {
     // Never overwrite a saved project with React's initial empty state before hydration.
     // This matters especially in Next.js development Strict Mode.
     if (!hydrated) return;
-    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleOverrides })); }
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleAccentColor, subtitleOverrides })); }
     catch { /* quota/private browsing: the in-memory project still works */ }
-  }, [hydrated, title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleOverrides]);
+  }, [hydrated, title, visualStyle, customStyle, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleAccentColor, subtitleOverrides]);
 
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
-    if ('duration' in change || 'narration' in change) setSubtitleOverrides(null);
+    if ('duration' in change || 'narration' in change || 'audioUrl' in change) setSubtitleOverrides(null);
     setApproved(false);
     if ('visualIndex' in change || 'visualPrompt' in change || 'narration' in change) {
       setVisionMatches([]);
       setLastAppliedVision([]);
     }
-    setScenes(previous => previous.map((item, i) => i === index ? { ...item, ...change } : item));
+    setScenes(previous => previous.map((item, i) => i === index
+      ? { ...item, ...(('narration' in change || 'audioUrl' in change) ? {
+          wordTimings: undefined, wordTimingsAudioUrl: undefined,
+        } : {}), ...change }
+      : item));
   }, []);
   const preparedScenes = useMemo(() => scenes.map(scene => {
     if (scene.sfxUrl || !scene.sfx) return scene;
@@ -137,7 +144,7 @@ export default function StudioPage() {
     return found ? { ...scene, sfxUrl: found.url } : scene;
   }), [scenes, sfxLibrary]);
   const clips = useMemo(() => sceneToClips(preparedScenes, assets), [preparedScenes, assets]);
-  const subtitles = useMemo(() => subtitleOverrides ?? scenesToSubtitles(preparedScenes), [preparedScenes, subtitleOverrides]);
+  const subtitles = useMemo(() => subtitleOverrides ?? scenesToSubtitles(preparedScenes, { accentColor: subtitleAccentColor }), [preparedScenes, subtitleOverrides, subtitleAccentColor]);
   const frames = Math.max(30, computeTotalFrames(clips));
   const unmatched = clips.filter(c => !c.imageUrl).length;
   const unvoiced = clips.filter(c => !c.audioUrl).length;
@@ -153,6 +160,7 @@ export default function StudioPage() {
     useAppStore.getState().reset();
     setTitle('My YouTube Story');
     setVisualStyle('stickman');
+    setSubtitleAccentColor('#a5b4fc');
     setCustomStyle('');
     setScript('');
     setScenes([]);
@@ -382,7 +390,10 @@ export default function StudioPage() {
         const result = await response.json().catch(() => ({}));
         if (!response.ok || !result.url) throw new Error(String(result.error || 'Voice generation failed'));
         const duration = await mediaDuration(result.url);
-        working[sceneIndex] = { ...working[sceneIndex], audioUrl: result.url, duration: durationForNarrationFile(duration) };
+        working[sceneIndex] = { ...working[sceneIndex], audioUrl: result.url,
+          duration: durationForNarrationFile(duration),
+          wordTimings: Array.isArray(result.words) ? result.words : undefined,
+          wordTimingsAudioUrl: result.url };
         setScenes([...working]);
         setSubtitleOverrides(null);
       }
@@ -408,7 +419,10 @@ export default function StudioPage() {
         const body = await res.json().catch(() => ({}));
         if (!res.ok || !body.url) throw new Error('Scene ' + (i + 1) + ': ' + (body.error || 'Voice generation failed'));
         const length = await mediaDuration(body.url);
-        resultScenes[i] = { ...resultScenes[i], audioUrl: body.url, duration: durationForNarrationFile(length) };
+        resultScenes[i] = { ...resultScenes[i], audioUrl: body.url,
+          duration: durationForNarrationFile(length),
+          wordTimings: Array.isArray(body.words) ? body.words : undefined,
+          wordTimingsAudioUrl: body.url };
         setScenes([...resultScenes]);
         setSubtitleOverrides(null);
       }
@@ -703,6 +717,10 @@ export default function StudioPage() {
           </Section>
 
           <Section number="6" title="Preview, approve, export" description="The live preview uses the same Remotion composition as the MP4 renderer. Nothing is exported automatically.">
+            <label className="mb-4 flex items-center gap-3 text-sm text-slate-300">Active spoken-word color
+              <input type="color" value={subtitleAccentColor} onChange={e => setSubtitleAccentColor(e.target.value)} aria-label="Subtitle accent color" className="h-9 w-12 cursor-pointer rounded border border-white/20 bg-transparent" />
+              <span className="text-xs text-slate-400">Visible with Edge-TTS word-aligned captions</span>
+            </label>
             {clips.length ? <>
               <div className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-white/20 bg-black">
                 <Player component={ProductVideo} inputProps={{
