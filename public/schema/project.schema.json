@@ -212,6 +212,56 @@
           "minimum": 0.5,
           "maximum": 2,
           "description": "Optional narration playback rate. Studio sets 1.0 to preserve the voice provider's natural speed; legacy clips default to 1.2."
+        },
+        "visualCues": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Within-scene reuse of existing image with timed camera focus or soft highlight, no extra image generation.",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "focus",
+              "color",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "hold",
+                  "zoom",
+                  "highlight"
+                ]
+              },
+              "focus": {
+                "enum": [
+                  "left",
+                  "center",
+                  "right"
+                ]
+              },
+              "color": {
+                "enum": [
+                  "green",
+                  "red",
+                  "yellow",
+                  "blue"
+                ]
+              },
+              "start": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "end": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
         }
       }
     },
