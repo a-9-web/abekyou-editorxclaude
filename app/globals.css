@@ -116,3 +116,26 @@ video::cue {
   visibility: hidden !important;
   opacity: 0 !important;
 }
+
+
+/* Phase 2 Studio interaction policy, scoped so the legacy editor is unchanged.
+   Equivalent to cursor-pointer hover:brightness-110 active:scale-[0.98]
+   transition-all. Copy buttons also declare those Tailwind utilities directly. */
+.studio-ui button:not(:disabled) {
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+.studio-ui button:not(:disabled):hover { filter: brightness(1.1); }
+.studio-ui button:not(:disabled):active { transform: scale(0.98); }
+.studio-ui button:disabled { cursor: not-allowed; }
+.studio-ui select:not(:disabled) { cursor: pointer; }
+.studio-ui button:focus-visible,
+.studio-ui select:focus-visible,
+.studio-ui a:focus-visible {
+  outline: 2px solid #a5b4fc;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-ui button { transition: none; }
+  .studio-ui button:not(:disabled):active { transform: none; }
+}
