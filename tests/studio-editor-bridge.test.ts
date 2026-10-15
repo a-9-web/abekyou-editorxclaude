@@ -96,6 +96,39 @@ describe('Task 2 — Studio ↔ Editor lossless scene round-trip', () => {
     expect(result.bgmVolume).toBe(0.42);
   });
 
+  it('round-trips audio trim, playback speed, SFX gain and existing clip transforms', () => {
+    const editedScene: StudioScene = {
+      ...structuredClone(originalScene),
+      narrationPlaybackRate: 1.2,
+      audioStartTime: 1.75,
+      sfxVolume: 0.27,
+      transitionDuration: 0.8,
+      scale: 1.16,
+      position: { x: 12, y: -7 },
+    };
+    const draft = project([editedScene]);
+    const [clip] = sceneToClips(draft.scenes, draft.assets);
+    expect(clip).toMatchObject({
+      narrationPlaybackRate: 1.2, audioStartTime: 1.75, sfxVolume: 0.27,
+      transitionDuration: 0.8, scale: 1.16, position: { x: 12, y: -7 },
+    });
+    const result = mergeEditorDraft(draft, [clip], [subtitle])!;
+    expect(result.scenes[0]).toStrictEqual(editedScene);
+    const trimmedClip = {
+      ...clip, audioStartTime: 2.4, narrationPlaybackRate: 0.9,
+      sfxVolume: 0.4, position: { x: 18, y: 4 },
+    };
+    const afterEdit = mergeEditorDraft(draft, [trimmedClip], [subtitle])!;
+    expect(afterEdit.scenes[0]).toMatchObject({
+      audioStartTime: 2.4, narrationPlaybackRate: 0.9, sfxVolume: 0.4,
+      position: { x: 18, y: 4 },
+    });
+    expect(sceneToClips(afterEdit.scenes, afterEdit.assets)[0]).toMatchObject({
+      audioStartTime: 2.4, narrationPlaybackRate: 0.9, sfxVolume: 0.4,
+      position: { x: 18, y: 4 },
+    });
+  });
+
   it('preserves scene identity across reorder even with identical titles and pictures', () => {
     const scene2: StudioScene = {
       ...structuredClone(originalScene), id: 'scene-stable-uuid-2',
