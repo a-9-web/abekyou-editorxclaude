@@ -3,6 +3,7 @@ import { debug, info, warn, logError } from '../lib/utils/logger.client';
 import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig, interpolate, Easing } from 'remotion';
 import { Subtitle } from './types';
+import { activeWordAtFrame } from '@/lib/studio/word-timings';
 
 interface TimeBasedSubtitleProps {
   subtitles: Subtitle[];
@@ -193,7 +194,8 @@ export const TimeBasedSubtitle: React.FC<TimeBasedSubtitleProps> = ({ subtitles,
           padding: '16px 24px',
           borderRadius: '12px',
           textAlign: align,
-          whiteSpace: 'nowrap', // 改行を防ぐ
+          whiteSpace: 'normal', // Allow a caption line to wrap on narrow previews
+          maxWidth: '90vw',
           boxShadow: hasBackground ? '0 4px 20px rgba(0, 0, 0, 0.5)' : 'none',
           border: hasBackground ? '1px solid rgba(255, 255, 255, 0.1)' : 'none',
           display: 'inline-block',
@@ -216,7 +218,19 @@ export const TimeBasedSubtitle: React.FC<TimeBasedSubtitleProps> = ({ subtitles,
             } : {}),
           }}
         >
-          {activeSubtitle.text}
+          {activeSubtitle.wordTimings?.length &&
+          activeSubtitle.wordTimings.map(t => t.word).join(' ') === activeSubtitle.text
+            ? activeSubtitle.wordTimings.map((timing, index) => {
+              const activeIndex = activeWordAtFrame(activeSubtitle.wordTimings!, frame, fps);
+              const isActive = index === activeIndex;
+              const safeAccent = /^#[0-9a-fA-F]{6}$/.test(activeSubtitle.accentColor ?? '')
+                ? activeSubtitle.accentColor : '#a5b4fc';
+              return <React.Fragment key={index}>
+                {index > 0 ? ' ' : ''}
+                <span style={{ color: isActive ? safeAccent : activeSubtitle.color,
+                  fontWeight: isActive ? 900 : fontWeight }}>{timing.word}</span>
+              </React.Fragment>;
+            }) : activeSubtitle.text}
         </p>
       </div>
     </AbsoluteFill>
