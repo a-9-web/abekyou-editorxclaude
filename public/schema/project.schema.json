@@ -377,6 +377,41 @@
             "lowercase",
             "capitalize"
           ]
+        },
+        "wordTimings": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "description": "Optional globally absolute VIDEO timeline word intervals in milliseconds; generated from Edge TTS WordBoundary events.",
+          "items": {
+            "type": "object",
+            "required": [
+              "word",
+              "startMs",
+              "endMs"
+            ],
+            "properties": {
+              "word": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180
+              },
+              "startMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "endMs": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "accentColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Optional active-word foreground color for word-aligned subtitles."
         }
       }
     }
