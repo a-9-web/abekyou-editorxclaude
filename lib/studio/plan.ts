@@ -1,4 +1,4 @@
-import type { Subtitle, VideoClip } from '@/src/types';
+import type { Subtitle, VideoClip, ClipVisualCue } from '@/src/types';
 
 export const MAX_STUDIO_SCENES = 80;
 export type SceneEffect = NonNullable<VideoClip['imageEffect']>;
@@ -17,6 +17,7 @@ export interface StudioScene {
   imageUrl: string;
   audioUrl: string;
   sfxUrl: string;
+  visualCues?: ClipVisualCue[];
 }
 
 export interface StudioPlan { title: string; scenes: StudioScene[]; }
@@ -111,7 +112,7 @@ export function sceneToClips(scenes: StudioScene[], assets: StudioAsset[]): Vide
     imageUrl: scene.imageUrl || (scene.visualIndex !== null ? assets[scene.visualIndex]?.url : '') || null,
     audioUrl: scene.audioUrl, narrationPlaybackRate: 1.0, duration: scene.duration, index, totalClips: scenes.length,
     imageEffect: scene.effect, transitionType: scene.transition, transitionDuration: 0.5,
-    sfxUrl: scene.sfxUrl, sfxVolume: 0.5,
+    sfxUrl: scene.sfxUrl, sfxVolume: 0.5, visualCues: scene.visualCues || [],
   }));
 }
 export function scenesToSubtitles(scenes: StudioScene[]): Subtitle[] {
