@@ -211,6 +211,12 @@ export default function VideoEditPage() {
       });
       if (!draft) throw new Error('Invalid Studio draft format');
       window.localStorage.setItem(STUDIO_STORAGE_KEY, JSON.stringify(draft));
+      // When the editor clones a clip, the bridge assigns that clone a new
+      // stable Studio ID. Synchronize the live editor clips before another
+      // Save (without exit), or the clone would receive a different ID again.
+      setClips(current.clips.map((clip, index) => ({
+        ...clip, studioSceneId: draft.scenes[index]?.id ?? clip.studioSceneId,
+      })));
       const preservedSubtitles = draft.subtitleOverrides ?? [];
       setStudioSubtitles(preservedSubtitles);
       setSubtitles(preservedSubtitles);
