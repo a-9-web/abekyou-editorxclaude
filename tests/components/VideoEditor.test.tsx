@@ -11,7 +11,7 @@
 // testing that VideoEditor's *own* glue still works.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, userEvent } from '../helpers/render';
+import { render, userEvent } from '../helpers/render';
 import { useEditorStore } from '@/lib/editorStore';
 import { useAppStore } from '@/lib/store';
 import type { VideoClip, Subtitle } from '@/src/types';
