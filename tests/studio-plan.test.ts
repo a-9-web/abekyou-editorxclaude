@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   draftFromScript, parseDirectorPlan, sceneToClips, scenesToSubtitles,
-  durationForNarrationFile, directorPrompt,
+  durationForNarrationFile, directorPrompt, splitNarrationForEdgeTts,
+  splitStudioScenesForEdgeTts, EDGE_TTS_MAX_SEGMENT_CHARS,
 } from '@/lib/studio/plan';
 
 describe('Studio storyboard workflow', () => {
@@ -69,5 +70,64 @@ describe('Studio storyboard workflow', () => {
     expect(prompt).toContain('visualIndex');
     expect(prompt).toContain('visualIndex');
     expect(prompt).toContain('Alex needs to act.');
+  });
+});
+
+
+describe('Task 1 — safe Edge TTS narration splitting', () => {
+  it('retains every spoken word while keeping all segments at or below 3000 characters', () => {
+    const script = ('Break the loop today. Close the phone and take the first step. ').repeat(160).trim();
+    const chunks = splitNarrationForEdgeTts(script);
+    expect(chunks.length).toBeGreaterThan(1);
+    expect(chunks.every(s => s.length > 0 && s.length <= EDGE_TTS_MAX_SEGMENT_CHARS)).toBe(true);
+    expect(chunks.join(' ').replace(/\s+/g, ' ')).toBe(script.replace(/\s+/g, ' '));
+  });
+
+  it('handles a long word without splitting Unicode surrogate pairs', () => {
+    const script = ('🧠').repeat(1700); // 3400 UTF-16 code units, with no whitespace
+    const chunks = splitNarrationForEdgeTts(script);
+    expect(chunks.join('')).toBe(script);
+    expect(chunks.every(s => s.length <= 3000)).toBe(true);
+    expect(chunks.every(s => !/[\uD800-\uDBFF]$/.test(s) && !/^[\uDC00-\uDFFF]/.test(s))).toBe(true);
+    expect(splitNarrationForEdgeTts('   ')).toEqual([]);
+  });
+
+  it('splits imported oversized narration into scenes sharing the existing asset', () => {
+    const narration = ('This is a long sentence about continuity. ').repeat(130).trim();
+    const plan = parseDirectorPlan(JSON.stringify({ title: 'History', scenes: [{
+      title: 'Camera stays on the same image', narration, visualIndex: 7,
+      effect: 'zoom', transition: 'fade', sfx: 'whoosh',
+    }] }));
+    expect(plan.scenes.length).toBeGreaterThan(1);
+    expect(plan.scenes.every(scene => scene.narration.length <= 3000 && scene.visualIndex === 7)).toBe(true);
+    expect(plan.scenes.map(s => s.narration).join(' ')).toBe(narration);
+    expect(plan.scenes[0].sfx).toBe('whoosh');
+    expect(plan.scenes[1].sfx).toBe('');
+    expect(plan.scenes[1].transition).toBe('none');
+    expect(new Set(plan.scenes.map(s => s.id)).size).toBe(plan.scenes.length);
+  });
+
+  it('splits a manually edited scene before it reaches the voice endpoint', () => {
+    const scene = parseDirectorPlan('{"scenes":[{"narration":"Short text."}]}').scenes[0];
+    const edited = { ...scene, narration: 'long '.repeat(1200).trim(), imageUrl: '/uploads/image/img.png', audioUrl: '/uploads/audio/old.mp3' };
+    const normalized = splitStudioScenesForEdgeTts([edited]);
+    expect(normalized.length).toBeGreaterThan(1);
+    expect(normalized.every(s => s.narration.length <= 3000 && s.imageUrl === edited.imageUrl && s.audioUrl === '')).toBe(true);
+    expect(normalized.map(s => s.narration).join(' ')).toBe(edited.narration);
+    expect(edited.audioUrl).toBe('/uploads/audio/old.mp3');
+  });
+
+  it('also handles an unbroken 4500-character word in the local draft path', () => {
+    const draft = draftFromScript('Big word', 'x'.repeat(4500));
+    expect(draft.scenes.length).toBe(2);
+    expect(draft.scenes.map(s => s.narration).join('')).toBe('x'.repeat(4500));
+    expect(draft.scenes.every(s => s.narration.length <= 3000)).toBe(true);
+  });
+
+  it('rejects an import if splitting would exceed the 80-scene project ceiling', () => {
+    const scenes = Array.from({ length: 80 }, (_, index) => ({
+      narration: index === 0 ? 'word '.repeat(850) : 'Brief.',
+    }));
+    expect(() => parseDirectorPlan(JSON.stringify({ scenes }))).toThrow(/80-scene/);
   });
 });
