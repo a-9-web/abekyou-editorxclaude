@@ -1,5 +1,5 @@
 import React from 'react';
-import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from 'remotion';
+import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { ClipVisualCue } from './types';
 
 const tintRGB = {
@@ -22,12 +22,9 @@ export const VisualCues: React.FC<{ cues?: ClipVisualCue[]; children: React.Reac
   const { durationInFrames } = useVideoConfig();
   const fraction = durationInFrames > 0 ? frame / durationInFrames : 0;
   const active = cues?.find(c => fraction >= c.start && fraction < c.end);
-  const strength = active ? interpolate(
-    fraction,
-    [active.start, Math.min(active.start + 0.075, active.end), Math.max(active.end - 0.075, active.start), active.end],
-    [0, 1, 1, 0],
-    { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' },
-  ) : 0;
+  const strength = active ? Math.max(0, Math.min(
+    1, (fraction - active.start) / 0.07, (active.end - fraction) / 0.07,
+  )) : 0;
   const x = active ? anchor[active.focus] : '50%';
   const scale = active?.kind === 'zoom' ? 1 + 0.19 * strength : 1;
   const tint = active?.kind === 'highlight' ? tintRGB[active.color] : undefined;
