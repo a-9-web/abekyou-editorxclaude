@@ -178,8 +178,10 @@ export async function POST(request: NextRequest) {
     try { parsed = JSON.parse(output.replace(/^\s*\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}\s*$/, '')); }
     catch { return NextResponse.json({ error: 'Gemini returned invalid JSON; retry with fewer images or another model.', code: 'INVALID_MODEL_OUTPUT' }, { status: 502 }); }
     const matches = validateVisualSuggestions(parsed, assets.length, scenes.length);
-    if (!matches.length) return NextResponse.json({ error: 'Gemini returned no valid image matches. Try another model or match images manually.', code: 'NO_VALID_MATCHES' }, { status: 502 });
     const direction = validateVisionDirection(parsed, scenes.length, assets.length);
+    if (!matches.length && !direction.cues.length && !direction.needs.length && !direction.cuts.length) {
+      return NextResponse.json({ error: 'Gemini returned no usable image matches or editorial suggestions.', code: 'NO_VALID_DIRECTION' }, { status: 502 });
+    }
     const result = { matches, ...direction, model, cached: false };
     cache.set(hash, { expires: Date.now() + 60 * 60 * 1000, result });
     if (cache.size > 8) cache.delete(cache.keys().next().value!);
