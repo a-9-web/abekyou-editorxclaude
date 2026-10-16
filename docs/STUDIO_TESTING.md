@@ -210,3 +210,50 @@ check that scenes 1 and 3 have unchanged audio URLs, visual effects and
 visual assignments. Export an MP4. CI unit tests mock both the remote
 TTS response and the Kokoro inference worker, so real provider availability
 and target-hardware latency must be verified separately.
+
+
+## Phase 2 Stage 4 — Zero-shift channel captions and final approval
+
+- src/TimeBasedSubtitle.tsx now reserves every word's HEAVY/BOLD width
+  with an invisible aria-hidden span in the same inline-grid cell as
+  the visibly spoken word. The outer word element never changes font,
+  width or scale. The visible text alone uses scale(1.06), accent color
+  and preset-specific highlighting. Non-word-boundary fallback text
+  still displays normally.
+- Section 5 has four channels: Channel Highlight, Clean Minimal
+  Documentary, High-Retention Pop Box, and Hormozi / Impact Karaoke.
+  Controls adjust preset, active-word color, base text color,
+  height-relative font size and background/box opacity.
+- Save as Channel Default stores the normalized settings under
+  abekyo.studio.subtitle.channel-default.v1 in localStorage and
+  loads them on fresh or reset projects. Existing Studio projects
+  retain their project-specific settings, with older accent-only
+  projects migrated safely. All six original Abekyo editor presets
+  remain available in the legacy editor.
+- Both 720p Remotion Player preview and the MP4 renderer consume the
+  exact same styled subtitle objects, scene audio, image assignments
+  and visualCues. The preview has a lightweight 720p canvas;
+  exporting at 1080p uses proportionally larger composition pixels.
+  Verify the output visually at both resolutions before publication.
+- Section 6 displays total project duration, visual coverage,
+  scene audio coverage and both resolved and pending variation slots.
+  Missing optional variations generate warnings but do not silently
+  block a fully voiced/matched base storyboard.
+- Export can select 720p or 1080p. It retains the existing NDJSON
+  render progress stream and, on successful output, both starts the
+  browser download and offers an explicit MP4 download link.
+
+Local acceptance checks:
+  git pull --ff-only
+  npm run build
+  npm run test
+  npm run dev
+
+Create short word-aligned narration, preview at several frame times
+and ensure non-active words never move as the accent moves. Try all
+four subtitle presets. Save one as Channel Default, reset the Studio
+project and verify the saved preset is restored. Confirm the Section 6
+checklist changes when media files/slots are added or removed; export
+one small 720p and one 1080p MP4 and verify playable audio/video and
+caption appearance. Automated jsdom tests assert fixed-width markup,
+not pixel-perfect browser font measurements.
