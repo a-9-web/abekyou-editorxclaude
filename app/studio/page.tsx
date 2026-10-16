@@ -563,7 +563,7 @@ export default function StudioPage() {
       if (!response.ok || !result.url) {
         throw new Error(String(result.error || 'Voice test failed. HTTP ' + response.status));
       }
-      setVoiceSampleUrl(result.url);
+      setVoiceSampleUrl((await adoptProjectMedia(projectSlug,result.url,'audio')).url);
       setStatus('Voice test succeeded. Play the sample below, then generate all narration.');
     } catch (err) {
       setVoiceSampleUrl('');
@@ -586,7 +586,7 @@ export default function StudioPage() {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.url) throw new Error(String(result.error || 'Expressive voice sample failed.'));
-      setGeminiVoiceSampleUrl(result.url);
+      setGeminiVoiceSampleUrl((await adoptProjectMedia(projectSlug,result.url,'audio')).url);
       setStatus('Gemini sample ready. Audition both on the SAME sentence and compare with headphones before selecting a provider.');
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
