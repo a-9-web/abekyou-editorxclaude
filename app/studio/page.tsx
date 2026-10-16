@@ -622,7 +622,7 @@ export default function StudioPage() {
     }catch(err){setError(err instanceof Error?err.message:String(err));}finally{setBusy(false);}
   };
 
-  const requestProductionVoice = async (text: string): Promise<NarrationResponse> => {
+  const requestProductionVoice = async (text: string, sceneNumber: number): Promise<NarrationResponse> => {
     const parameters = voiceEngine === 'gemini'
       ? { text, voice: geminiVoiceName, model: geminiVoiceModel, style: geminiVoiceStyle }
       : voiceEngine === 'kokoro' ? { text, voice: kokoroVoice } : { text, voice };
@@ -639,7 +639,8 @@ export default function StudioPage() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.url) throw new Error(String(data.error || 'Voice synthesis failed (HTTP ' + response.status + ')'));
     return {
-      url: (await adoptProjectMedia(projectSlug,data.url,'audio')).url,
+      url: (await adoptProjectMedia(projectSlug,data.url,'audio',
+        'scene-'+String(sceneNumber).padStart(2,'0')+'-'+voiceEngine+(data.url.endsWith('.wav')?'.wav':'.mp3'))).url,
       durationSeconds: typeof data.durationSeconds === 'number' && Number.isFinite(data.durationSeconds)
         ? data.durationSeconds : await mediaDuration(data.url),
       words: data.words, wordTimingStatus: data.wordTimingStatus,
@@ -660,7 +661,7 @@ export default function StudioPage() {
       for (let part=0;part<parts.length;part++) {
         const sceneIndex = index+part;
         setStatus('Generating scene ' + (index+1) + ', part ' + (part+1) + '/' + parts.length + ' via ' + voiceEngine + '…');
-        const response = await requestProductionVoice(working[sceneIndex].narration);
+        const response = await requestProductionVoice(working[sceneIndex].narration,sceneIndex+1);
         working[sceneIndex] = applyNarrationResult(working[sceneIndex], response);
         setScenes([...working]);
         setSubtitleOverrides(null);
@@ -679,7 +680,7 @@ export default function StudioPage() {
       for (let i=0;i<working.length;i++) {
         setAudioProgress('Voicing scene '+(i+1)+' of '+working.length+' via '+(voiceEngine==='kokoro'?'Kokoro 82M':voiceEngine==='gemini'?'Gemini 3.8':'Edge-TTS')+'…');
         setStatus('Generating scene audio ' + (i+1) + '/' + working.length + ' (' + voiceEngine + ')…');
-        const response = await requestProductionVoice(working[i].narration);
+        const response = await requestProductionVoice(working[i].narration,i+1);
         working[i] = applyNarrationResult(working[i], response);
         setScenes([...working]);
         setSubtitleOverrides(null);
