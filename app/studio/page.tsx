@@ -494,35 +494,50 @@ export default function StudioPage() {
     finally { setBusy(false); }
   };
 
+  const requestProductionVoice = async (text: string): Promise<NarrationResponse> => {
+    const parameters = voiceEngine === 'gemini'
+      ? { text, voice: geminiVoiceName, model: geminiVoiceModel, style: geminiVoiceStyle }
+      : voiceEngine === 'kokoro' ? { text, voice: kokoroVoice } : { text, voice };
+    const call = () => fetch(voiceRouteForEngine(voiceEngine), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(parameters),
+    });
+    let response = await call();
+    if (response.status === 429 && voiceEngine === 'gemini') {
+      setStatus('Waiting for Gemini TTS quota cooldown…');
+      await new Promise(resolve => setTimeout(resolve, 8500));
+      response = await call();
+    }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data.url) throw new Error(String(data.error || 'Voice synthesis failed (HTTP ' + response.status + ')'));
+    return {
+      url: data.url,
+      durationSeconds: typeof data.durationSeconds === 'number' && Number.isFinite(data.durationSeconds)
+        ? data.durationSeconds : await mediaDuration(data.url),
+      words: data.words, wordTimingStatus: data.wordTimingStatus,
+    };
+  };
+
   const regenerateSceneVoice = async (index: number) => {
     if (busy || !scenes[index]) return;
     setBusy(true); setApproved(false); setError('');
     try {
-      // A user may have edited narration after importing a safe scene plan.
-      // Normalize AGAIN at this last boundary, before any Edge TTS request.
-      const working = splitStudioScenesForEdgeTts(scenes);
-      const first = working.findIndex(scene => scene.id === scenes[index].id);
-      const count = splitNarrationForEdgeTts(scenes[index].narration).length;
-      if (first < 0 || count < 1) throw new Error('Scene has no narration.');
-      if (working.length !== scenes.length) { setScenes([...working]); setSubtitleOverrides(null); }
-      for (let part = 0; part < count; part++) {
-        const sceneIndex = first + part;
-        setStatus('Generating scene ' + (index + 1) + ' narration part ' + (part + 1) + '/' + count + '…');
-        const response = await fetch('/api/studio/voice', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: working[sceneIndex].narration, voice }),
-        });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok || !result.url) throw new Error(String(result.error || 'Voice generation failed'));
-        const duration = await mediaDuration(result.url);
-        working[sceneIndex] = { ...working[sceneIndex], audioUrl: result.url,
-          duration: durationForNarrationFile(duration),
-          wordTimings: Array.isArray(result.words) ? result.words : undefined,
-          wordTimingsAudioUrl: result.url };
+      // Split ONLY the chosen scene. Preserve unrelated scene audio, IDs and visual direction.
+      const target = scenes[index];
+      const parts = splitStudioScenesForEdgeTts([target]);
+      if (!target.narration.trim()) throw new Error('Scene has no narration.');
+      if (scenes.length + parts.length - 1 > 80) throw new Error('Scene split would exceed 80 scenes.');
+      const working = [...scenes.slice(0,index), ...parts, ...scenes.slice(index+1)];
+      if (parts.length > 1) { setScenes([...working]); setSubtitleOverrides(null); }
+      for (let part=0;part<parts.length;part++) {
+        const sceneIndex = index+part;
+        setStatus('Generating scene ' + (index+1) + ', part ' + (part+1) + '/' + parts.length + ' via ' + voiceEngine + '…');
+        const response = await requestProductionVoice(working[sceneIndex].narration);
+        working[sceneIndex] = applyNarrationResult(working[sceneIndex], response);
         setScenes([...working]);
         setSubtitleOverrides(null);
       }
-      setStatus('Scene ' + (index + 1) + ' narration generated; unrelated narration retained.');
+      setStatus('Scene ' + (index+1) + ' narration regenerated. All other audio and visual metadata retained.');
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   };
@@ -531,28 +546,21 @@ export default function StudioPage() {
     if (!scenes.length || busy) return;
     setBusy(true); setApproved(false); setError('');
     try {
-      const resultScenes = splitStudioScenesForEdgeTts(scenes);
-      // Keep the normalized story visible even if a later TTS request fails.
-      // Sequential jobs avoid overwhelming Edge TTS and the laptop.
-      if (resultScenes.length !== scenes.length) { setScenes([...resultScenes]); setSubtitleOverrides(null); }
-      for (let i = 0; i < resultScenes.length; i++) {
-        setStatus('Generating narration ' + (i + 1) + '/' + resultScenes.length + '…');
-        const res = await fetch('/api/studio/voice', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: resultScenes[i].narration, voice }),
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok || !body.url) throw new Error('Scene ' + (i + 1) + ': ' + (body.error || 'Voice generation failed'));
-        const length = await mediaDuration(body.url);
-        resultScenes[i] = { ...resultScenes[i], audioUrl: body.url,
-          duration: durationForNarrationFile(length),
-          wordTimings: Array.isArray(body.words) ? body.words : undefined,
-          wordTimingsAudioUrl: body.url };
-        setScenes([...resultScenes]);
+      const working = splitStudioScenesForEdgeTts(scenes);
+      if (working.length !== scenes.length) { setScenes([...working]); setSubtitleOverrides(null); }
+      for (let i=0;i<working.length;i++) {
+        setStatus('Generating scene audio ' + (i+1) + '/' + working.length + ' (' + voiceEngine + ')…');
+        const response = await requestProductionVoice(working[i].narration);
+        working[i] = applyNarrationResult(working[i], response);
+        setScenes([...working]);
         setSubtitleOverrides(null);
+        if (voiceEngine === 'gemini' && i < working.length-1) {
+          setStatus('Gemini voice ready for scene ' + (i+1) + '. Waiting 8 seconds for the next request…');
+          await new Promise(resolve => setTimeout(resolve, 8200));
+        }
       }
-      setStatus('Narration generated. Scene lengths synchronized to audio metadata.');
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+      setStatus('Audio generation complete. Durations measured from audio; Edge alignment is exact, Gemini/Kokoro word timing is estimated.');
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
   };
 
