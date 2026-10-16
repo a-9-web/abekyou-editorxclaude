@@ -17,7 +17,7 @@ import { StudioPipelineNav } from '@/components/studio/StudioPipelineNav';
 import { STUDIO_STEPS, normalizeStudioTab, studioStepCompletion, studioSpeakingTime, studioWordCount,
   type StudioTab } from '@/lib/studio/navigation';
 import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
-import { applyNarrationResult, voiceRouteForEngine, KOKORO_VOICES,
+import { applyNarrationResult, applySingleSceneNarration, voiceRouteForEngine, KOKORO_VOICES,
   type VoiceEngine, type KokoroVoice, type NarrationResponse } from '@/lib/studio/production-voice';
 import { PendingAssetDropZone } from '@/components/studio/PendingAssetDropZone';
 import { attachPendingAssets, reconcilePendingAssetIndices, resolvePendingAsset,
@@ -662,7 +662,7 @@ export default function StudioPage() {
         const sceneIndex = index+part;
         setStatus('Generating scene ' + (index+1) + ', part ' + (part+1) + '/' + parts.length + ' via ' + voiceEngine + '…');
         const response = await requestProductionVoice(working[sceneIndex].narration,sceneIndex+1);
-        working[sceneIndex] = applyNarrationResult(working[sceneIndex], response);
+        working.splice(0, working.length, ...applySingleSceneNarration(working, sceneIndex, response));
         setScenes([...working]);
         setSubtitleOverrides(null);
       }
