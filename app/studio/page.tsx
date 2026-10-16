@@ -7,7 +7,10 @@ import { Player } from '@remotion/player';
 import { ProductVideo } from '@/src/ProductVideo';
 import { computeTotalFrames } from '@/src/timeline';
 import { useAppStore } from '@/lib/store';
-import type { Subtitle } from '@/src/types';
+import type { Subtitle, VideoResolution } from '@/src/types';
+import { CHANNEL_SUBTITLE_PRESETS, DEFAULT_CHANNEL_SUBTITLES, CHANNEL_SUBTITLE_DEFAULT_KEY,
+  normalizeChannelSubtitles, applyChannelSubtitleSettings, type ChannelSubtitleSettings } from '@/lib/subtitlePresets';
+import { calculateStudioApproval } from '@/lib/studio/approval-checklist';
 import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
 import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
 import { applyNarrationResult, voiceRouteForEngine, KOKORO_VOICES,
@@ -90,7 +93,10 @@ export default function StudioPage() {
   const [sfxLibrary, setSfxLibrary] = useState<StudioAsset[]>([]);
   const [bgmUrl, setBgmUrl] = useState('');
   const [bgmVolume, setBgmVolume] = useState(0.22);
-  const [subtitleAccentColor, setSubtitleAccentColor] = useState('#a5b4fc');
+  const [subtitleSettings, setSubtitleSettings] = useState<ChannelSubtitleSettings>(() => ({...DEFAULT_CHANNEL_SUBTITLES}));
+  const subtitleAccentColor = subtitleSettings.accentColor;
+  const [exportResolution, setExportResolution] = useState<VideoResolution>('1080p');
+  const [lastExport, setLastExport] = useState<{url:string;filename:string} | null>(null);
   const [voice, setVoice] = useState('en-US-GuyNeural');
   const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>('gemini');
   const [kokoroVoice, setKokoroVoice] = useState<KokoroVoice>('af_heart');
@@ -113,6 +119,9 @@ export default function StudioPage() {
   // Store the storyboard, not any file contents; uploaded files live on localhost.
   useEffect(() => {
     try {
+      // Load global channel defaults first, then override with project-specific settings.
+      const globalDefault = window.localStorage.getItem(CHANNEL_SUBTITLE_DEFAULT_KEY);
+      if (globalDefault) setSubtitleSettings(normalizeChannelSubtitles(JSON.parse(globalDefault)));
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (!saved) return;
       const data = JSON.parse(saved) as Record<string, unknown>;
@@ -136,8 +145,10 @@ export default function StudioPage() {
       if (Array.isArray(data.subtitleOverrides)) setSubtitleOverrides(data.subtitleOverrides as Subtitle[]);
       if (Array.isArray(data.sfxLibrary)) setSfxLibrary(data.sfxLibrary as StudioAsset[]);
       if (typeof data.bgmUrl === 'string') setBgmUrl(data.bgmUrl);
-      if (typeof data.subtitleAccentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(data.subtitleAccentColor))
-        setSubtitleAccentColor(data.subtitleAccentColor);
+      if (data.subtitleSettings) setSubtitleSettings(normalizeChannelSubtitles(data.subtitleSettings));
+      else if (typeof data.subtitleAccentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(data.subtitleAccentColor))
+        setSubtitleSettings(previous => ({...previous, accentColor: data.subtitleAccentColor as string}));
+      if (data.exportResolution === '720p' || data.exportResolution === '1080p') setExportResolution(data.exportResolution);
       if (typeof data.bgmVolume === 'number' && Number.isFinite(data.bgmVolume))
         setBgmVolume(Math.max(0, Math.min(1, data.bgmVolume)));
     } catch { /* malformed storage should never crash the production flow */ }
@@ -149,11 +160,11 @@ export default function StudioPage() {
     if (!hydrated) return;
     try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume,
       voice, voiceEngine, kokoroVoice, geminiVoiceModel, geminiVoiceName, geminiVoiceStyle,
-      subtitleAccentColor, subtitleOverrides })); }
+      subtitleAccentColor, subtitleSettings, exportResolution, subtitleOverrides })); }
     catch { /* quota/private browsing: the in-memory project still works */ }
   }, [hydrated, title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume,
     voice, voiceEngine, kokoroVoice, geminiVoiceModel, geminiVoiceName, geminiVoiceStyle,
-    subtitleAccentColor, subtitleOverrides]);
+    subtitleAccentColor, subtitleSettings, exportResolution, subtitleOverrides]);
 
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
     if ('duration' in change || 'narration' in change || 'audioUrl' in change) setSubtitleOverrides(null);
@@ -175,12 +186,15 @@ export default function StudioPage() {
     return found ? { ...scene, sfxUrl: found.url } : scene;
   }), [scenes, sfxLibrary]);
   const clips = useMemo(() => sceneToClips(preparedScenes, assets), [preparedScenes, assets]);
-  const subtitles = useMemo(() => subtitleOverrides ?? scenesToSubtitles(preparedScenes, { accentColor: subtitleAccentColor }), [preparedScenes, subtitleOverrides, subtitleAccentColor]);
+  const subtitles = useMemo(() => applyChannelSubtitleSettings(
+    subtitleOverrides ?? scenesToSubtitles(preparedScenes, { accentColor: subtitleAccentColor }), subtitleSettings),
+    [preparedScenes, subtitleOverrides, subtitleAccentColor, subtitleSettings]);
   const frames = Math.max(30, computeTotalFrames(clips));
   const unmatched = clips.filter(c => !c.imageUrl).length;
   const unvoiced = clips.filter(c => !c.audioUrl).length;
   const missingSfx = preparedScenes.filter(s => s.sfx && !s.sfxUrl).length;
   const seconds = clips.reduce((sum, clip) => sum + clip.duration, 0);
+  const approvalChecklist = useMemo(() => calculateStudioApproval(preparedScenes, clips, assets), [preparedScenes, clips, assets]);
   const styleDescription = visualStyle === 'custom' ? customStyle.trim() || 'user-defined style' : visualStyle;
   const promptOptions = useMemo<PromptBuildInput>(() => ({
     title, script, visualStyle, customStyle, batchSize,
@@ -198,7 +212,12 @@ export default function StudioPage() {
     useAppStore.getState().reset();
     setTitle('My YouTube Story');
     setVisualStyle('stickman');
-    setSubtitleAccentColor('#a5b4fc');
+    try {
+      const currentDefault = window.localStorage.getItem(CHANNEL_SUBTITLE_DEFAULT_KEY);
+      setSubtitleSettings(currentDefault ? normalizeChannelSubtitles(JSON.parse(currentDefault)) : {...DEFAULT_CHANNEL_SUBTITLES});
+    } catch { setSubtitleSettings({...DEFAULT_CHANNEL_SUBTITLES}); }
+    setLastExport(null);
+    setExportResolution('1080p');
     setCustomStyle('');
     setBatchSize(20);
     setCustomBatchInput('21');
