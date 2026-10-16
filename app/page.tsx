@@ -27,8 +27,13 @@ export default function ProjectHub() {
   },[]);
   useEffect(()=>{
     let live=true;
-    try {setLegacyDraft(Boolean(window.localStorage.getItem(STUDIO_STORAGE_KEY)));}
-    catch { /* private window */ }
+    // Defer the browser-only lookup to a continuation so it never triggers
+    // a cascading synchronous state update during an effect render.
+    void Promise.resolve().then(()=>{
+      if(!live)return;
+      try {setLegacyDraft(Boolean(window.localStorage.getItem(STUDIO_STORAGE_KEY)));}
+      catch { /* private window */ }
+    });
     void refresh().catch(err=>{if(live)setError(err instanceof Error?err.message:String(err));})
       .finally(()=>{if(live)setLoading(false);});
     return()=>{live=false;};
