@@ -28,7 +28,7 @@ const ALLOWED_FIELDS = new Set([
   'sfxLibrary', 'bgmUrl', 'bgmVolume', 'visualStyle', 'customStyle', 'batchSize',
   'subtitleSettings', 'subtitleAccentColor', 'exportResolution',
   'voice', 'voiceEngine', 'kokoroVoice', 'geminiVoiceModel', 'geminiVoiceName',
-  'geminiVoiceStyle', 'directorJson', 'assetPrompt', 'proPrompt',
+  'geminiVoiceStyle', 'directorJson', 'directionMode', 'assetPrompt', 'proPrompt', 'lastExport',
 ]);
 const PROJECT_RE = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 const tempName = (name: string) => name + '.' + randomBytes(6).toString('hex') + '.tmp';
@@ -199,6 +199,10 @@ async function adoptReferencedMedia(slug: string, data: StudioProject): Promise<
   const clones: Record<string,string> = {};
   const replace = async (v: unknown): Promise<unknown> => {
     if (typeof v === 'string') {
+      // Never silently reference another project's stored media; each
+      // project must own its assets, narration and outputs.
+      if (v.startsWith('/projects/') && !v.startsWith('/projects/'+slug+'/'))
+        throw new ProjectStorageError('Cross-project media URLs must be re-imported instead of linked.',400);
       if (!v.startsWith('/uploads/')) return v;
       if (!clones[v]) clones[v]=(await adoptMedia(slug,v)).url;
       return clones[v];
