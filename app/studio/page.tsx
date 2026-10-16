@@ -214,6 +214,11 @@ export default function StudioPage() {
     setBgmUrl('');
     setBgmVolume(0.22);
     setVoice('en-US-GuyNeural');
+    setVoiceEngine('gemini');
+    setKokoroVoice('af_heart');
+    setGeminiVoiceModel('gemini-3.8-flash-tts');
+    setGeminiVoiceName('Kore');
+    setGeminiVoiceStyle('Calm, warm, conversational storyteller. Thoughtful pauses; natural breath and subtle emotional emphasis, not an announcer.');
     setVoiceSampleUrl('');
     setGeminiVoiceSampleUrl('');
     setVoiceTestText('');
