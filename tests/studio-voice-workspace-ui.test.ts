@@ -22,8 +22,8 @@ describe('Voiceover Studio unified workspace',()=>{
     expect(voice).toContain('testVoice()');
   });
   it('connects persisted background-music trim to player and final render',()=>{
-    expect(page).toContain('bgmStartTime, bgmEndTime, resolution: exportResolution');
-    expect(page).toContain('bgmVolume, bgmStartTime, bgmEndTime');
+    expect(page.replace(/\s+/g,'')).toContain('bgmStartTime,bgmEndTime,resolution:exportResolution');
+    expect(page.replace(/\s+/g,'')).toContain('bgmVolume,bgmStartTime,bgmEndTime');
     expect(voice).toContain('Reset BGM Trim');
     expect(voice).toContain('Upload SFX');
   });
