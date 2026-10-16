@@ -104,6 +104,10 @@ export default function StudioPage() {
   const [sfxLibrary, setSfxLibrary] = useState<StudioAsset[]>([]);
   const [bgmUrl, setBgmUrl] = useState('');
   const [bgmVolume, setBgmVolume] = useState(0.22);
+  const [bgmStartTime,setBgmStartTime] = useState(0);
+  const [bgmEndTime,setBgmEndTime] = useState<number|null>(null);
+  const [bgmDuration,setBgmDuration] = useState(0);
+  const [audioProgress,setAudioProgress] = useState('');
   const [subtitleSettings, setSubtitleSettings] = useState<ChannelSubtitleSettings>(() => ({...DEFAULT_CHANNEL_SUBTITLES}));
   const subtitleAccentColor = subtitleSettings.accentColor;
   const [exportResolution, setExportResolution] = useState<VideoResolution>('1080p');
@@ -165,6 +169,8 @@ export default function StudioPage() {
         if(Array.isArray(data.subtitleOverrides))setSubtitleOverrides(data.subtitleOverrides as Subtitle[]);
         if(Array.isArray(data.sfxLibrary))setSfxLibrary(data.sfxLibrary as StudioAsset[]);
         if(typeof data.bgmUrl==='string')setBgmUrl(data.bgmUrl);
+        if(typeof data.bgmStartTime==='number')setBgmStartTime(data.bgmStartTime);
+        if(typeof data.bgmEndTime==='number'||data.bgmEndTime===null)setBgmEndTime(data.bgmEndTime as number|null);
         if(data.subtitleSettings)setSubtitleSettings(normalizeChannelSubtitles(data.subtitleSettings));
         if(data.exportResolution==='720p'||data.exportResolution==='1080p')setExportResolution(data.exportResolution);
         if(typeof data.bgmVolume==='number'&&Number.isFinite(data.bgmVolume))setBgmVolume(Math.max(0,Math.min(1,data.bgmVolume)));
@@ -193,14 +199,14 @@ export default function StudioPage() {
   // In-progress writes cannot be overtaken by a later React render.
   const projectSnapshot=useMemo<Record<string,unknown>>(()=>({
     title,activeTab,visualStyle,customStyle,batchSize,script,scenes,assets,
-    sfxLibrary,bgmUrl,bgmVolume,voice,voiceEngine,kokoroVoice,
+    sfxLibrary,bgmUrl,bgmVolume,bgmStartTime,bgmEndTime,voice,voiceEngine,kokoroVoice,
     geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
     subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,
     directorJson,directionMode,directionReport,visionMatches,visionDirection,lastAppliedVision,
     voiceSampleUrl,geminiVoiceSampleUrl,voiceTestText,customBatchInput,
     lastExport,assetPrompt:undefined,proPrompt:undefined,
   }),[title,activeTab,visualStyle,customStyle,batchSize,script,scenes,assets,
-    sfxLibrary,bgmUrl,bgmVolume,voice,voiceEngine,kokoroVoice,
+    sfxLibrary,bgmUrl,bgmVolume,bgmStartTime,bgmEndTime,voice,voiceEngine,kokoroVoice,
     geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
     subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,directorJson,directionMode,
     directionReport,visionMatches,visionDirection,lastAppliedVision,
@@ -323,7 +329,7 @@ export default function StudioPage() {
     setLastAppliedVision([]);
     setSfxLibrary([]);
     setBgmUrl('');
-    setBgmVolume(0.22);
+    setBgmVolume(0.22);setBgmStartTime(0);setBgmEndTime(null);setBgmDuration(0);
     setVoice('en-US-GuyNeural');
     setVoiceEngine('gemini');
     setKokoroVoice('af_heart');
@@ -545,7 +551,7 @@ export default function StudioPage() {
         const result = await uploadProjectMedia(projectSlug,file,'audio');
         next.push({ name: file.name, url: result.url });
       }
-      if (kind === 'bgm') setBgmUrl(next[0]?.url || '');
+      if (kind === 'bgm') {setBgmUrl(next[0]?.url || '');setBgmStartTime(0);setBgmEndTime(null);setBgmDuration(0);}
       else setSfxLibrary(prev => [...prev, ...next]);
       setStatus('Audio imported.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
@@ -557,7 +563,7 @@ export default function StudioPage() {
     try {
       const { url } = await uploadProjectMedia(projectSlug,file,'audio');
       const measured = await mediaDuration(url);
-      setScene(index, { audioUrl: url, duration: durationForNarrationFile(measured) });
+      setScene(index, { audioUrl: url, duration: durationForNarrationFile(measured), wordTimings:undefined,wordTimingsAudioUrl:undefined,wordTimingSource:undefined });
       setStatus('Narration imported and scene ' + (index + 1) + ' synchronized.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
@@ -602,6 +608,18 @@ export default function StudioPage() {
       setStatus('Gemini sample ready. Audition both on the SAME sentence and compare with headphones before selecting a provider.');
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
+  };
+
+  const auditionKokoroVoice=async()=>{
+    if(busy)return;setBusy(true);setError('');setStatus('Synthesizing Kokoro sample…');
+    try {
+      const text=(voiceTestText.trim()||scenes[0]?.narration||'Hello. This is a sample.').slice(0,400);
+      const response=await fetch('/api/studio/voice-kokoro',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text,voice:kokoroVoice})});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok||!data.url)throw new Error(String(data.error||'Kokoro sample failed'));
+      setVoiceSampleUrl((await adoptProjectMedia(projectSlug,data.url,'audio')).url);
+      setStatus('Kokoro sample ready.');
+    }catch(err){setError(err instanceof Error?err.message:String(err));}finally{setBusy(false);}
   };
 
   const requestProductionVoice = async (text: string): Promise<NarrationResponse> => {
@@ -659,6 +677,7 @@ export default function StudioPage() {
       const working = splitStudioScenesForEdgeTts(scenes);
       if (working.length !== scenes.length) { setScenes([...working]); setSubtitleOverrides(null); }
       for (let i=0;i<working.length;i++) {
+        setAudioProgress('Voicing scene '+(i+1)+' of '+working.length+' via '+(voiceEngine==='kokoro'?'Kokoro 82M':voiceEngine==='gemini'?'Gemini 3.8':'Edge-TTS')+'…');
         setStatus('Generating scene audio ' + (i+1) + '/' + working.length + ' (' + voiceEngine + ')…');
         const response = await requestProductionVoice(working[i].narration);
         working[i] = applyNarrationResult(working[i], response);
@@ -669,6 +688,7 @@ export default function StudioPage() {
           await new Promise(resolve => setTimeout(resolve, 8200));
         }
       }
+      setAudioProgress('Voiceover generation complete.');
       setStatus('Audio generation complete. Durations measured from audio; Edge alignment is exact, Gemini/Kokoro word timing is estimated.');
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
@@ -683,7 +703,7 @@ export default function StudioPage() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           clips, subtitles, bgmUrl: bgmUrl || null, bgmVolume,
-          bgmStartTime: 0, bgmEndTime: null, resolution: exportResolution,
+          bgmStartTime, bgmEndTime, resolution: exportResolution,
           aspectRatio: '16:9', productName: title, audioEnabled: true,
         }),
       });
