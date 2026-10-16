@@ -160,7 +160,7 @@ export default function StudioPage() {
         }
         if(typeof data.customStyle==='string')setCustomStyle(data.customStyle);
         if(typeof data.script==='string')setScript(data.script);
-        if(Array.isArray(data.scenes))setScenes(data.scenes as StudioScene[]);
+        if(Array.isArray(data.scenes)){setScenes(data.scenes as StudioScene[]);setLockedDirection(data.scenes.length>0);}
         if(Array.isArray(data.assets))setAssets(data.assets as StudioAsset[]);
         if(Array.isArray(data.subtitleOverrides))setSubtitleOverrides(data.subtitleOverrides as Subtitle[]);
         if(Array.isArray(data.sfxLibrary))setSfxLibrary(data.sfxLibrary as StudioAsset[]);
@@ -337,6 +337,7 @@ export default function StudioPage() {
     setDirectionMode('reviewer');
     setDirectionWarning('');
     setDirectionReport(null);
+    setLockedDirection(false);
     setShowSceneDetails(false);
     setApproved(false);
     setError('');
@@ -346,7 +347,7 @@ export default function StudioPage() {
   const createDraft = () => {
     try {
       const plan = draftFromScript(title, script);
-      setScenes(plan.scenes); setSubtitleOverrides(null); setApproved(false); setError(''); setStatus('Draft prepared. For more expressive direction, copy the prompt into ChatGPT or Gemini.');
+      setScenes(plan.scenes); setLockedDirection(true); setSubtitleOverrides(null); setApproved(false); setError(''); setStatus('Draft prepared. For more expressive direction, copy the prompt into ChatGPT or Gemini.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
   const importDirectorPlan = () => {
@@ -1002,7 +1003,7 @@ export default function StudioPage() {
               <p className="text-xs font-semibold uppercase tracking-widest text-indigo-300">Step 03 · Direction</p>
               <h1 className="mt-2 text-3xl font-bold text-white">Direction Workspace</h1>
               <p className="mt-2 text-sm text-slate-400">Choose one direction workflow. Review proposed changes before starting voiceover.</p>
-              {!scenes.length && <button type="button" disabled={!script.trim()||busy} onClick={()=>{createDraft();setLockedDirection(true);}}
+              {!scenes.length && <button type="button" disabled={!script.trim()||busy} onClick={createDraft}
                 className="mt-4 rounded-xl border border-white/20 px-4 py-3 text-sm text-white disabled:opacity-40">Quick Split Script into Draft Scenes (No AI)</button>}
             </section>
             <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="manual-direction-heading">
