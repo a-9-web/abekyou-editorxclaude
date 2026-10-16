@@ -26,10 +26,10 @@ export function extractGeminiWav(body: unknown): Buffer | null {
         !Array.isArray(step.content)) continue;
     for (const chunk of [...step.content].reverse()) {
       if (!chunk || typeof chunk !== 'object' || chunk.type !== 'audio' ||
-          typeof chunk.data !== 'string' || chunk.data.length > 15_000_000 ||
+          typeof chunk.data !== 'string' || chunk.data.length > 28_000_000 ||
           !/^[a-zA-Z0-9+/=]+$/.test(chunk.data)) continue;
       const bytes = Buffer.from(chunk.data, 'base64');
-      if (bytes.length >= 44 && bytes.length < 11_000_000 &&
+      if (bytes.length >= 44 && bytes.length <= 20_000_000 &&
           bytes.subarray(0,4).toString('ascii') === 'RIFF' &&
           bytes.subarray(8,12).toString('ascii') === 'WAVE') return bytes;
     }
