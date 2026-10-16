@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Player } from '@remotion/player';
+import { Player, type PlayerRef, type CallbackListener } from '@remotion/player';
 import { ProductVideo } from '@/src/ProductVideo';
 import { TimeBasedSubtitle } from '@/src/TimeBasedSubtitle';
 import { computeTotalFrames } from '@/src/timeline';
@@ -11,6 +11,7 @@ import { CHANNEL_SUBTITLE_PRESETS, DEFAULT_CHANNEL_SUBTITLES,
   normalizeChannelSubtitles, applyChannelSubtitleSettings, readChannelSubtitleDefault,
   saveChannelSubtitleDefault, type ChannelSubtitleSettings } from '@/lib/subtitlePresets';
 import { calculateStudioApproval } from '@/lib/studio/approval-checklist';
+import type { StudioExportRecord } from '@/lib/studio/export-target';
 import { createProjectSaveQueue } from '@/lib/studio/project-persistence';
 import { lockDirectionScenes } from '@/lib/studio/scene-lock';
 import { adoptProjectMedia, uploadProjectMedia } from '@/lib/studio/project-client';
@@ -112,7 +113,11 @@ export default function StudioPage() {
   const [subtitleSettings, setSubtitleSettings] = useState<ChannelSubtitleSettings>(() => ({...DEFAULT_CHANNEL_SUBTITLES}));
   const subtitleAccentColor = subtitleSettings.accentColor;
   const [exportResolution, setExportResolution] = useState<VideoResolution>('1080p');
-  const [lastExport, setLastExport] = useState<{url:string;filename:string} | null>(null);
+  const [lastExport, setLastExport] = useState<StudioExportRecord | null>(null);
+  const [renderProgress,setRenderProgress] = useState<number|null>(null);
+  const [renderPhase,setRenderPhase] = useState('');
+  const cinemaPlayerRef=useRef<PlayerRef>(null);
+  const [cinemaFrame,setCinemaFrame]=useState(0);
   const [voice, setVoice] = useState('en-US-GuyNeural');
   const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>('gemini');
   const [kokoroVoice, setKokoroVoice] = useState<KokoroVoice>('af_heart');
@@ -188,7 +193,14 @@ export default function StudioPage() {
         if(data.lastExport && typeof data.lastExport==='object' &&
           typeof (data.lastExport as {url?:unknown}).url==='string' &&
           typeof (data.lastExport as {filename?:unknown}).filename==='string')
-          setLastExport(data.lastExport as {url:string;filename:string});
+          setLastExport({
+            url: (data.lastExport as {url:string}).url,
+            filename: (data.lastExport as {filename:string}).filename,
+            resolution: (data.lastExport as {resolution?:string}).resolution === '720p' ? '720p' : '1080p',
+            timestamp: typeof (data.lastExport as {timestamp?:unknown}).timestamp === 'string'
+              ? (data.lastExport as {timestamp:string}).timestamp
+              : typeof data.updatedAt === 'string' ? data.updatedAt : new Date().toISOString(),
+          });
         setHydrated(true);setSaveState('saved');
       }catch(err){if(!cancelled){setError(err instanceof Error?err.message:String(err));setSaveState('error');}}
     };
@@ -278,6 +290,22 @@ export default function StudioPage() {
     subtitleOverrides ?? scenesToSubtitles(preparedScenes, { accentColor: subtitleAccentColor }), subtitleSettings),
     [preparedScenes, subtitleOverrides, subtitleAccentColor, subtitleSettings]);
   const frames = Math.max(30, computeTotalFrames(clips));
+  // Use the same Remotion composition in the cinema player and export.
+  // Throttled player time updates avoid re-rendering the full UI on every frame.
+  useEffect(()=>{
+    if(activeTab!==6 || !clips.length || !cinemaPlayerRef.current)return;
+    const player=cinemaPlayerRef.current;
+    const onTimeUpdate:CallbackListener<'timeupdate'>=event=>setCinemaFrame(event.detail.frame);
+    const onSeeked:CallbackListener<'seeked'>=event=>setCinemaFrame(event.detail.frame);
+    player.addEventListener('timeupdate',onTimeUpdate);
+    player.addEventListener('seeked',onSeeked);
+    setCinemaFrame(player.getCurrentFrame());
+    return()=>{
+      player.removeEventListener('timeupdate',onTimeUpdate);
+      player.removeEventListener('seeked',onSeeked);
+    };
+  },[activeTab,clips.length,frames]);
+
   const unmatched = clips.filter(c => !c.imageUrl).length;
   const unvoiced = clips.filter(c => !c.audioUrl).length;
   const missingSfx = preparedScenes.filter(s => s.sfx && !s.sfxUrl).length;
@@ -697,54 +725,82 @@ export default function StudioPage() {
   };
 
   const exportVideo = async () => {
-    if (busy || !approved || !approvalChecklist.canExport) return;
-    setBusy(true); setError(''); setLastExport(null);
+    if (busy || !approved || !approvalChecklist.canExport || !projectSlug) return;
+    setBusy(true);setError('');setRenderProgress(0);setRenderPhase('Preparing render…');
     setStatus('Preparing ' + exportResolution + ' MP4 render…');
     try {
-      const res = await fetch('/api/render', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          clips, subtitles, bgmUrl: bgmUrl || null, bgmVolume,
-          bgmStartTime, bgmEndTime, resolution: exportResolution,
-          aspectRatio: '16:9', productName: title, audioEnabled: true,
+      // The scene plan and channel preset must be safely on disk before rendering.
+      await flushProject();
+      const res=await fetch('/api/render',{
+        method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({
+          projectSlug,clips,subtitles,bgmUrl:bgmUrl||null,bgmVolume,
+          bgmStartTime,bgmEndTime,resolution:exportResolution,
+          aspectRatio:'16:9',productName:title,audioEnabled:true,
         }),
       });
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || 'Render HTTP ' + res.status);
+      if(!res.ok){
+        const body=await res.json().catch(()=>({}));
+        throw new Error(String(body.error||'Render HTTP '+res.status));
       }
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error('Browser cannot read render stream.');
-      const decoder = new TextDecoder();
-      let buffer = '', output = '', filename = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          let evt: Record<string, unknown>;
-          try { evt = JSON.parse(line); } catch { continue; }
-          if (evt.type === 'progress') setStatus('Rendering: ' + (evt.message || evt.phase || '') + ' · ' + (evt.progress || 0) + '%');
-          if (evt.type === 'error') throw new Error(String(evt.error || 'Render failed'));
-          if (evt.type === 'done') {
-            output = typeof evt.videoUrl === 'string' ? evt.videoUrl : '';
-            filename = typeof evt.filename === 'string' ? evt.filename : 'studio-video.mp4';
-          }
+      const reader=res.body?.getReader();
+      if(!reader)throw new Error('Browser cannot read render stream.');
+      const decoder=new TextDecoder();
+      let buffer='',output='',filename='';
+      const event=(record:Record<string,unknown>)=>{
+        if(record.type==='progress'){
+          const progress=typeof record.progress==='number'&&Number.isFinite(record.progress)
+            ? Math.max(0,Math.min(100,record.progress)):0;
+          const message=String(record.message||record.phase||'Rendering video…');
+          setRenderProgress(progress);
+          setRenderPhase(message);
+          setStatus('Rendering: '+message+' · '+progress+'%');
+        }
+        if(record.type==='error')throw new Error(String(record.error||'Render failed'));
+        if(record.type==='done'){
+          output=typeof record.videoUrl==='string'?record.videoUrl:'';
+          filename=typeof record.filename==='string'?record.filename:'';
+        }
+      };
+      while(true){
+        const {done,value}=await reader.read();
+        if(done)break;
+        buffer+=decoder.decode(value,{stream:true});
+        const lines=buffer.split('\n');
+        buffer=lines.pop()||'';
+        for(const line of lines){
+          if(!line.trim())continue;
+          let parsed:Record<string,unknown>;
+          try{parsed=JSON.parse(line);}catch{continue;}
+          event(parsed);
         }
       }
-      if (!output) throw new Error('Render completed without MP4 output.');
-      const permanent=await adoptProjectMedia(projectSlug,output,'exports');
-      output=permanent.url;filename=permanent.filename;
-      setLastExport({url: output, filename});
-      const link = document.createElement('a');
-      link.href = output; link.download = filename;
-      document.body.appendChild(link); link.click(); link.remove();
-      setStatus(exportResolution + ' MP4 ready. Download automatically started; use the direct link below if needed.');
-    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
-    finally { setBusy(false); }
+      buffer+=decoder.decode();
+      if(buffer.trim()){
+        try{event(JSON.parse(buffer));}catch(e){if(e instanceof SyntaxError)throw new Error('Incomplete render progress response.');throw e;}
+      }
+      const expectedFilename='final_'+projectSlug+'_'+exportResolution+'.mp4';
+      const expectedUrl='/projects/'+projectSlug+'/exports/'+expectedFilename;
+      if(output!==expectedUrl||filename!==expectedFilename)throw new Error('Render returned an unexpected project MP4 path.');
+      const record:StudioExportRecord={url:output,filename,timestamp:new Date().toISOString(),resolution:exportResolution};
+      setLastExport(record);
+      setRenderProgress(100);setRenderPhase('MP4 ready');
+      // Use the existing revision-aware client queue so a server-side export
+      // update cannot put an open Studio tab into permanent 409 conflict.
+      latestProjectStateRef.current={...latestProjectStateRef.current,lastExport:record};
+      try{
+        if(!saveQueueRef.current)throw new Error('Project save queue unavailable.');
+        setSaveState('saving');
+        await saveQueueRef.current.save(latestProjectStateRef.current);
+        setSaveState('saved');
+        setStatus(exportResolution+' MP4 ready and project manifest updated.');
+      }catch(err){
+        setSaveState('error');
+        setError('MP4 rendered successfully but project manifest was not saved: '+(err instanceof Error?err.message:String(err)));
+        setStatus('MP4 ready. Download it below; the project manifest needs attention.');
+      }
+    }catch(e){setRenderPhase('Render failed');setError(e instanceof Error?e.message:String(e));}
+    finally{setBusy(false);}
   };
 
   const sceneSelect = (i: number) => assets.findIndex(a => a.url === (scenes[i].imageUrl || assets[scenes[i].visualIndex ?? -1]?.url));
