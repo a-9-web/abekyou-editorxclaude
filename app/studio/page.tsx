@@ -599,14 +599,15 @@ export default function StudioPage() {
   };
 
   const exportVideo = async () => {
-    if (busy || !approved || !clips.length || unmatched || unvoiced) return;
-    setBusy(true); setError(''); setStatus('Preparing 1080p MP4 render…');
+    if (busy || !approved || !approvalChecklist.canExport) return;
+    setBusy(true); setError(''); setLastExport(null);
+    setStatus('Preparing ' + exportResolution + ' MP4 render…');
     try {
       const res = await fetch('/api/render', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           clips, subtitles, bgmUrl: bgmUrl || null, bgmVolume,
-          bgmStartTime: 0, bgmEndTime: null, resolution: '1080p',
+          bgmStartTime: 0, bgmEndTime: null, resolution: exportResolution,
           aspectRatio: '16:9', productName: title, audioEnabled: true,
         }),
       });
@@ -637,10 +638,11 @@ export default function StudioPage() {
         }
       }
       if (!output) throw new Error('Render completed without MP4 output.');
+      setLastExport({url: output, filename});
       const link = document.createElement('a');
       link.href = output; link.download = filename;
       document.body.appendChild(link); link.click(); link.remove();
-      setStatus('MP4 exported. Check Downloads.');
+      setStatus(exportResolution + ' MP4 ready. Download automatically started; use the direct link below if needed.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
