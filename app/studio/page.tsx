@@ -1055,7 +1055,11 @@ export default function StudioPage() {
               </div>
               <label className="mt-4 block text-sm text-slate-300" htmlFor="studio-caption-preset">Subtitle Style
                 <select id="studio-caption-preset" aria-label="Subtitle Style Selector" value={subtitleSettings.preset}
-                  onChange={e => { setSubtitleSettings(previous => normalizeChannelSubtitles({...previous, preset: e.target.value})); setApproved(false); setLastExport(null); }}
+                  onChange={e => { setSubtitleSettings(previous => normalizeChannelSubtitles({
+                    ...previous, preset: e.target.value,
+                    accentColor: e.target.value === 'impact' && previous.accentColor.toLowerCase() === '#a5b4fc'
+                      ? '#ffe95b' : previous.accentColor,
+                  })); setApproved(false); setLastExport(null); }}
                   className="mt-2 block w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white">
                   {CHANNEL_SUBTITLE_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
                 </select>
