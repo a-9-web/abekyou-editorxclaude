@@ -107,7 +107,8 @@ describe('Phase 2 Stage 2 — dual-mode vision endpoint integration', () => {
       plan:{title:'Incomplete',scenes:[{narration:'A person looks at the phone.',visualIndex:0}]},
       matches:[],needs:[],cues:[],cuts:[],
     })), {status:200,headers:{'content-type':'application/json'}}));
-    const response = await call({mode:'generator',script,scenes:[],assets:[],sheets:[],style:'stickman'});
+    // Distinct style bypasses the intentional one-hour identical-request cache.
+    const response = await call({mode:'generator',script,scenes:[],assets:[],sheets:[],style:'documentary'});
     expect(response.status).toBe(502);
     expect((await response.json()).error).toMatch(/exactly cover/);
   });
