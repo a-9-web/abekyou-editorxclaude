@@ -158,3 +158,55 @@ To test the exact word-level Python bridge independently on Windows:
 
 The traditional python -m edge_tts smoke test is still useful for connectivity,
 but it does not request WordBoundary events in recent CLI versions.
+
+
+## Phase 2 Stage 3 — Production voice engines (Gemini, Kokoro, Edge)
+
+Section 2 offers Gemini 3.8 Flash TTS, Kokoro 82M, and Edge-TTS.
+The selected provider is used for Generate All Scenes Audio and each Scene
+Assembly card's Regenerate Voice button.
+
+Gemini 3.8 Flash TTS requires GEMINI_API_KEY in .env.local.
+The /api/studio/voice-gemini-production route uses the Interactions API,
+passes expressive voice delivery as NON-SPOKEN speech_metadata, validates
+real WAV PCM, and returns its true audio duration. Account/API quota, access
+and price are not guaranteed. Full project synthesis runs sequentially
+with an eight-second gap between requests.
+
+Kokoro 82M uses kokoro-js, a Node CPU q8 ONNX model. Run npm install after
+pulling the update and commit the new package-lock.json to the branch.
+The first inference downloads onnx-community/Kokoro-82M-v1.0-ONNX,
+which requires internet. Subsequent generation can use the cached
+weights and runs locally, without an NVIDIA GPU or cloud TTS service.
+The worker starts for each scene and may run slowly on a modest CPU
+(allow several minutes). Voices: af_heart, am_adam, am_michael, bf_emma.
+
+Edge-TTS retains existing Python WordBoundary synthesis. Edge is a
+zero-cost online speech service, NOT a truly offline fallback.
+
+Each scene's generated WAV/MP3 stays under public/uploads/audio/.
+Regenerating resets prior audio trim/playback rate, updates the measured
+full-take duration, and preserves the scene's visualIndex, visualCues,
+transition, artwork and pending variation slots. Other scenes are unchanged.
+Old files remain available to other projects and the existing media retention
+mechanism will eventually remove them.
+
+ALIGNMENT: Edge provides actual acoustic word intervals.
+Gemini and Kokoro do not expose word-boundary intervals in this API;
+the app estimates timing from text length and punctuation, tags it as
+wordTimingSource=estimated, and labels it as such. Precise non-Edge
+word alignment would need a future forced-alignment engine.
+
+Windows smoke test:
+  git pull --ff-only
+  npm install
+  npm run build
+  npm run test
+  npm run dev
+
+Generate one scene with each provider, inspect playback and measured
+duration; generate all scenes sequentially, regenerate just scene 2 and
+check that scenes 1 and 3 have unchanged audio URLs, visual effects and
+visual assignments. Export an MP4. CI unit tests mock both the remote
+TTS response and the Kokoro inference worker, so real provider availability
+and target-hardware latency must be verified separately.
