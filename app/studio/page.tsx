@@ -330,6 +330,127 @@ export default function StudioPage() {
     setVisionMatches([]);
   };
 
+  const runDirectionEngine = async () => {
+    if (busy) return;
+    setDirectionWarning('');
+    setError('');
+    // Reject before preparing images or contacting the provider.
+    const reviewerInput = directionMode === 'reviewer' ? parseDirectionReviewerInput(directorJson) : null;
+    if (reviewerInput && !reviewerInput.valid) {
+      setDirectionWarning(EMPTY_DIRECTION_WARNING);
+      return;
+    }
+    if (!script.trim()) {
+      setDirectionWarning('Paste a script in Section 1 before running the Direction Engine.');
+      return;
+    }
+    if (directionMode === 'reviewer' && !assets.length) {
+      setDirectionWarning('Import the visuals in Section 3 first. Direction Reviewer needs actual images to verify visualIndex assignments.');
+      return;
+    }
+    setBusy(true); setApproved(false); setDirectionReport(null); setStatus('Preparing Direction ' + directionMode + '…');
+    try {
+      if (assets.length > 40) throw new Error('The current vision API supports a maximum of 40 uploaded images per analysis.');
+      const sheets = assets.length ? await makeContactSheets(assets, setStatus) : [];
+      const reviewerPlan = reviewerInput && reviewerInput.valid ? reviewerInput.plan : null;
+      const response = await fetch('/api/studio/analyze-visuals', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          mode: directionMode, script, style: styleDescription,
+          batchSize, plan: reviewerPlan,
+          scenes: (reviewerPlan?.scenes ?? scenes).map(s => ({
+            title: s.title, narration: s.narration, visualPrompt: s.visualPrompt,
+            visualIndex: s.visualIndex, duration: s.duration, transition: s.transition,
+          })),
+          assets: assets.map((asset, index) => ({ index, name: asset.name })),
+          sheets,
+        }),
+      });
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(String(body.error || 'Direction analysis failed.'));
+      if (!body.plan) throw new Error('Direction engine did not return a valid scene plan.');
+      const plan = parseGeneratedDirection(body.plan);
+      if (directionMode === 'generator') setDirectorJson(JSON.stringify(body.plan, null, 2));
+      const report: DirectionReviewResult = {
+        mode: directionMode, plan,
+        matches: Array.isArray(body.matches) ? body.matches : [],
+        direction: {
+          cues: Array.isArray(body.cues) ? body.cues : [],
+          needs: Array.isArray(body.needs) ? body.needs : [],
+          cuts: Array.isArray(body.cuts) ? body.cuts : [],
+        },
+        findings: Array.isArray(body.findings) ? body.findings : [],
+        transitionFixes: Array.isArray(body.transitionFixes) ? body.transitionFixes : [],
+        model: body.model, cached: Boolean(body.cached),
+      };
+      setDirectionReport(report);
+      setVisionMatches(report.matches);
+      setVisionDirection(report.direction);
+      setStatus((body.cached ? 'Cached result. ' : '') + 'Direction ' + directionMode +
+        ' ready for approval: ' + plan.scenes.length + ' scenes, ' +
+        report.direction.needs.length + ' missing visuals, ' +
+        report.findings.length + ' review findings. Nothing was automatically applied.');
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  };
+
+  const applyDirectionImprovements = () => {
+    if (!directionReport || busy) return;
+    const report = directionReport;
+    const proposed = report.plan.scenes.map((scene, i) => {
+      const existing = scenes.find(original => original.narration === scene.narration) ??
+        (scenes[i]?.narration === scene.narration ? scenes[i] : undefined);
+      // Preserve an existing recorded narration and stable scene ID only when
+      // its exact spoken content matches; never attach wrong audio to new text.
+      return existing ? { ...existing, title: scene.title, visualIndex: scene.visualIndex,
+        visualPrompt: scene.visualPrompt, effect: scene.effect, transition: scene.transition,
+        duration: existing.audioUrl ? existing.duration : scene.duration,
+        visualCues: scene.visualCues } : scene;
+    });
+    if (scenes.some(s => s.audioUrl) && proposed.some(s => !s.audioUrl) &&
+        !window.confirm('Some generated/revised narration differs from your recorded audio. Applying will require new voice generation for those scenes. Continue?')) return;
+
+    let merged = proposed.map((scene, i) =>
+      report.transitionFixes?.some(fix => fix.sceneIndex === i)
+        ? { ...scene, transition: 'none' as const } : scene);
+    const matches = applyVisualSuggestions(merged, assets, report.matches);
+    merged = applyVisualCues(matches.scenes, report.direction.cues);
+    const pending = attachPendingAssets(merged, report.direction.needs, assets.length);
+    setScenes(pending.scenes);
+    if (merged.length !== scenes.length || merged.some((s, i) => s.narration !== scenes[i]?.narration)) {
+      setSubtitleOverrides(null);
+    }
+    setTitle(report.plan.title || title);
+    setVisionMatches([]);
+    setLastAppliedVision(matches.details);
+    setApproved(false);
+    setError('');
+    setDirectionReport(null);
+    setStatus('Reviewed improvements applied: ' + matches.assigned + ' image matches, ' +
+      report.direction.cues.length + ' timed visual actions, ' +
+      pending.added + ' pending asset slots. Ready slots are staged, not silent new video cuts.');
+  };
+
+  const uploadPendingVariation = async (sceneId: string, slotId: string, file: File) => {
+    if (busy) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      setError('Upload a PNG, JPEG or WebP image to this variation slot.');
+      return;
+    }
+    setBusy(true); setApproved(false); setError('');
+    try {
+      const uploaded = await uploadFile(file);
+      const resolved = resolvePendingAsset(scenes, assets, sceneId, slotId, { name: file.name, url: uploaded.url });
+      setAssets(resolved.assets);
+      setScenes(resolved.scenes);
+      setVisionMatches([]);
+      setLastAppliedVision([]);
+      setStatus('Asset uploaded into its scene variation slot (actual index #' + resolved.assetIndex +
+        '). Existing asset indices and scene narration were not modified.');
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
+    finally { setBusy(false); }
+  };
+
   const addSounds = async (incoming: FileList | null, kind: 'bgm' | 'sfx') => {
     if (!incoming?.length || busy) return;
     setBusy(true); setApproved(false); setError('');
