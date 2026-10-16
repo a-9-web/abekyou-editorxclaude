@@ -815,6 +815,17 @@ export default function StudioPage() {
                 </div>)}
               </div>
             </div>}
+            {scenes.some(scene => scene.pendingAssets?.length) && <div className="mt-5 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
+              <h3 className="font-semibold text-amber-200">Pending recommended visual assets</h3>
+              <p className="mt-1 text-xs text-slate-400">Drop images into their specific reservation slots.
+                Global expected indices are labels, not holes inserted into your existing asset list.</p>
+              <div className="mt-3 grid gap-3 lg:grid-cols-2">
+                {scenes.flatMap((scene,index) => (scene.pendingAssets ?? []).map(slot => (
+                  <PendingAssetDropZone key={slot.id} slot={slot} sceneLabel={'Scene ' + (index+1)}
+                    disabled={busy} onUpload={file => uploadPendingVariation(scene.id,slot.id,file)} />
+                )))}
+              </div>
+            </div>}
             <p className="mt-3 text-xs text-slate-500">AI image generation still happens in ChatGPT/Gemini or Gamma; save the images/PDF and import them here. This app does not remotely control your ChatGPT account.</p>
           </Section>
 
@@ -840,11 +851,100 @@ export default function StudioPage() {
               <button disabled={!directorJson.trim() || busy} onClick={importDirectorPlan} className="rounded-xl border border-indigo-400/50 px-5 py-2.5 text-sm font-semibold text-indigo-200 disabled:opacity-40">Import AI scene plan</button>
               <CopyPromptButton value={directorJson} label="Copy JSON Plan" disabled={!directorJson.trim()} onError={setError} />
             </div>
+            <div className="mb-5 rounded-xl border border-white/15 bg-[#1e2330] p-4">
+              <h3 className="mb-3 font-semibold text-white">Dual-Mode Direction Engine</h3>
+              <div className="grid gap-3 md:grid-cols-3">
+                <label className="text-xs text-slate-300" htmlFor="direction-mode">Mode
+                  <select id="direction-mode" value={directionMode}
+                    onChange={e => { setDirectionMode(e.target.value as DirectionMode); setDirectionWarning(''); setDirectionReport(null); }}
+                    className="mt-1 block w-full rounded-lg border border-white/15 bg-[#252936] p-2.5 text-sm text-white">
+                    <option value="reviewer">Direction Reviewer</option>
+                    <option value="generator">Direction Generator</option>
+                  </select>
+                </label>
+                <label className="text-xs text-slate-300" htmlFor="direction-batch">Batch count · synced
+                  <select id="direction-batch" value={batchSize === 'all' ? 'all' :
+                    [10,20,25,30,40].includes(batchSize) ? String(batchSize) : 'custom'}
+                    onChange={e => setBatchSize(e.target.value === 'custom' ?
+                      normalizeBatchSize(customBatchInput) : normalizeBatchSize(e.target.value))}
+                    className="mt-1 block w-full rounded-lg border border-white/15 bg-[#252936] p-2.5 text-sm text-white">
+                    {[10,20,25,30,40].map(n => <option key={n} value={n}>{n} visuals</option>)}
+                    <option value="all">All visuals</option>
+                    <option value="custom">Custom number…</option>
+                  </select>
+                </label>
+                <label className="text-xs text-slate-300" htmlFor="direction-style">Visual style · synced
+                  <select id="direction-style" value={normalizeVisualStyle(visualStyle)}
+                    onChange={e => setVisualStyle(e.target.value as VisualStyleId)}
+                    className="mt-1 block w-full rounded-lg border border-white/15 bg-[#252936] p-2.5 text-sm text-white">
+                    {VISUAL_STYLE_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                  </select>
+                </label>
+              </div>
+              {typeof batchSize === 'number' && ![10,20,25,30,40].includes(batchSize) &&
+                <label className="mt-3 block text-xs text-slate-300">Custom batch count (1–1000)
+                  <input aria-label="Direction custom batch count" type="number" min="1" max="1000" value={customBatchInput}
+                    onChange={e => {
+                      setCustomBatchInput(e.target.value);
+                      if (/^[1-9]\d{0,3}$/.test(e.target.value) && Number(e.target.value) <= 1000)
+                        setBatchSize(Number(e.target.value));
+                    }} className="mt-1 block w-32 rounded-lg border border-white/15 bg-[#252936] p-2 text-white" />
+                </label>}
+              <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button onClick={() => void runDirectionEngine()} disabled={busy || !script.trim()}
+                  className="rounded-lg bg-indigo-600 px-5 py-3 text-sm font-semibold disabled:opacity-40">
+                  {directionMode === 'reviewer' ? 'Review Direction Plan' : 'Generate Full Direction Plan'}
+                </button>
+                <span className="text-xs text-slate-400">
+                  {directionMode === 'reviewer'
+                    ? 'Requires pasted JSON and uploaded images. Never sends an empty plan to the API.'
+                    : 'Starts from script and available artwork. Does not require JSON; output waits for your approval.'}
+                </span>
+              </div>
+              {directionWarning && <div role="alert"
+                className="mt-4 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-200">
+                {directionWarning}
+              </div>}
+            </div>
+            {directionReport && <div className="mb-5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
+              <h3 className="font-semibold text-emerald-200">Direction review report · {directionReport.mode}</h3>
+              <p className="mt-1 text-xs text-slate-300">
+                {directionReport.plan.scenes.length} planned scene(s); {directionReport.matches.length} image matches;
+                {' '}{directionReport.direction.cues.length} visual actions;
+                {' '}{directionReport.direction.needs.length} proposed missing/variation slots.
+                Nothing is applied until you approve.
+              </p>
+              {directionReport.findings.length > 0 && <div className="mt-3 max-h-52 space-y-2 overflow-y-auto">
+                {directionReport.findings.map((finding,i) => <p key={i} className="text-xs text-slate-200">
+                  <strong>{finding.severity.toUpperCase()} · Scene {finding.sceneIndex+1}:</strong> {finding.message}
+                </p>)}
+              </div>}
+              {directionReport.transitionFixes?.length ? <p className="mt-3 text-xs text-amber-200">
+                Proposed continuity corrections: {directionReport.transitionFixes.map(f =>
+                  'Scene ' + (f.sceneIndex+1) + ' → transition none (' + f.reason + ')').join(' · ')}
+              </p> : null}
+              <details className="mt-3 text-xs text-slate-300">
+                <summary className="cursor-pointer">Preview parsed scenes before applying</summary>
+                <div className="mt-2 max-h-56 space-y-2 overflow-auto">
+                  {directionReport.plan.scenes.map((scene,i) => <div key={i} className="rounded-lg border border-white/10 p-2">
+                    <strong>{i+1}. {scene.title} · Image #{scene.visualIndex ?? 'missing'}</strong>
+                    <p>{scene.narration}</p>
+                    <p className="text-slate-400">{scene.visualPrompt}</p>
+                  </div>)}
+                </div>
+              </details>
+              <button onClick={applyDirectionImprovements} disabled={busy}
+                className="mt-4 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-40">
+                Apply Direction Improvements
+              </button>
+              <p className="mt-2 text-xs text-slate-400">Apply reviewed suggestions to the storyboard.
+                Missing images become persistent dashed slots. Continuity cuts are recommendations until narration is realigned.</p>
+            </div>}
             <div className="mb-4 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div><p className="font-medium text-cyan-200">Optional AI Visual Inspector · experimental</p>
                   <p className="mt-1 text-xs text-slate-400">Uses a Gemini API free-tier-eligible vision model. Only starts on your click; resized images and scene text are sent to Google. Needs your own Gemini API key in .env.local. Free-tier limits vary.</p></div>
-                <button onClick={() => void analyzeVisuals()} disabled={busy || !scenes.length || !assets.length} className="rounded-xl border border-cyan-400/40 px-4 py-2 text-sm font-medium text-cyan-200 disabled:opacity-40">Inspect &amp; match visuals</button>
+                <span className="text-xs text-cyan-200">Use the Reviewer / Generator bar above to request and approve analysis.</span>
               </div>
               {lastAppliedVision.length > 0 && <p role="status" className="mt-3 rounded-lg border border-green-500/20 bg-green-500/10 p-2 text-xs text-green-200">AI matches applied to {lastAppliedVision.length} scene(s). Scroll to Scene Assembly to see assigned images; imported asset order stays unchanged.</p>}
               {visionDirection.cuts.length > 0 && <div className="mt-3 rounded-lg border border-cyan-400/20 bg-cyan-500/5 p-3 text-xs"><p className="font-semibold text-cyan-200">AI suggested attention / continuity boundaries (review only)</p>{visionDirection.cuts.map((cut,i) => <p key={i} className="mt-1 text-slate-300">Scene {cut.sceneIndex + 1} · after “{cut.after}” · {cut.kind} — {cut.why}</p>)}<p className="mt-2 text-slate-400">Cuts are not applied automatically: narration and captions must be resynchronized before splitting a clip.</p></div>}
@@ -869,7 +969,7 @@ export default function StudioPage() {
                   </p>)}
                 </div>
                 {visionDirection.cues.length > 0 && <p className="mt-3 text-xs text-cyan-200">Additional animated beats: {visionDirection.cues.map(cue => 'Scene ' + (cue.sceneIndex + 1) + ' ' + cue.kind + ' ' + cue.focus + ' (' + Math.round(cue.start * 100) + '–' + Math.round(cue.end * 100) + '%)').join(' · ')}</p>}
-                <button onClick={applyVisionMatches} disabled={busy} className="mt-3 rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold">Apply image matches &amp; timed highlights</button>
+                <p className="mt-2 text-xs text-slate-400">Review these suggestions in the report above, then choose Apply Direction Improvements.</p>
               </div>}
             </div>
           </Section>
@@ -904,6 +1004,11 @@ export default function StudioPage() {
                         </div>
                       </div>
                     </div>
+                    {(scene.pendingAssets?.length ?? 0) > 0 && <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
+                      {(scene.pendingAssets ?? []).map(slot =>
+                        <PendingAssetDropZone key={slot.id} slot={slot} sceneLabel={'Scene ' + (index+1)}
+                          disabled={busy} onUpload={file => uploadPendingVariation(scene.id,slot.id,file)} />)}
+                    </div>}
                     {showSceneDetails && <div className="mt-4 grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
                       <label className="text-xs text-slate-300">Scene title<input value={scene.title} onChange={e => setScene(index, { title: e.target.value })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#252936] p-2" /></label>
                       <label className="text-xs text-slate-300">Visual<select value={imgIdx >= 0 ? String(imgIdx) : 'none'} onChange={e => setScene(index, { visualIndex: e.target.value === 'none' ? null : Number(e.target.value), imageUrl: '' })} className="mt-1 w-full rounded-lg border border-white/10 bg-[#252936] p-2">
