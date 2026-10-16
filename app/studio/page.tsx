@@ -10,6 +10,10 @@ import { useAppStore } from '@/lib/store';
 import type { Subtitle } from '@/src/types';
 import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
 import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
+import { PendingAssetDropZone } from '@/components/studio/PendingAssetDropZone';
+import { attachPendingAssets, reconcilePendingAssetIndices, resolvePendingAsset,
+  parseDirectionReviewerInput, parseGeneratedDirection, EMPTY_DIRECTION_WARNING,
+  type DirectionMode, type DirectionReviewResult } from '@/lib/studio/dual-direction';
 import { buildAssetGenerationPrompt, buildProDirectionPrompt, normalizeVisualStyle, normalizeBatchSize,
   VISUAL_STYLE_OPTIONS, type VisualStyleId, type SceneBatchSize, type PromptBuildInput } from '@/lib/studio/prompts';
 import { applyVisualSuggestions, type AppliedVisualPlan, type VisualSuggestion } from '@/lib/studio/vision';
@@ -93,6 +97,9 @@ export default function StudioPage() {
   const [geminiVoiceStyle, setGeminiVoiceStyle] = useState('Calm, warm, conversational storyteller. Thoughtful pauses; natural breath and subtle emotional emphasis, not an announcer.');
   const [voiceTestText, setVoiceTestText] = useState('');
   const [directorJson, setDirectorJson] = useState('');
+  const [directionMode, setDirectionMode] = useState<DirectionMode>('reviewer');
+  const [directionWarning, setDirectionWarning] = useState('');
+  const [directionReport, setDirectionReport] = useState<DirectionReviewResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -197,6 +204,9 @@ export default function StudioPage() {
     setGeminiVoiceSampleUrl('');
     setVoiceTestText('');
     setDirectorJson('');
+    setDirectionMode('reviewer');
+    setDirectionWarning('');
+    setDirectionReport(null);
     setShowSceneDetails(false);
     setApproved(false);
     setError('');
@@ -228,9 +238,9 @@ export default function StudioPage() {
     setAssets(next);
     // AI-reviewed explicit image URLs are stable across asset reordering.
     // Keep their visualIndex coherent with the actual asset order.
-    setScenes(current => current.map(scene => scene.imageUrl
+    setScenes(current => reconcilePendingAssetIndices(current.map(scene => scene.imageUrl
       ? { ...scene, visualIndex: Math.max(0, next.findIndex(asset => asset.url === scene.imageUrl)) }
-      : scene));
+      : scene), next));
     // Scenes using placeholder indices still follow the visual order.
     setVisionMatches([]);
     setLastAppliedVision([]);
@@ -243,7 +253,7 @@ export default function StudioPage() {
     setAssets(current => current.filter((_, i) => i !== index));
     const removedUrl = assets[index]?.url || '';
     const remaining = assets.filter((_, i) => i !== index);
-    setScenes(current => current.map(scene => {
+    setScenes(current => reconcilePendingAssetIndices(current.map(scene => {
       if (scene.imageUrl) {
         if (scene.imageUrl === removedUrl) return { ...scene, imageUrl: '', visualIndex: null };
         const position = remaining.findIndex(a => a.url === scene.imageUrl);
@@ -255,7 +265,7 @@ export default function StudioPage() {
           : scene.visualIndex !== null && scene.visualIndex > index ? scene.visualIndex - 1
           : scene.visualIndex,
       };
-    }));
+    }), remaining));
     setApproved(false);
   };
 
