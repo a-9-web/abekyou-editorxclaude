@@ -30,16 +30,16 @@ describe('Remotion active-word karaoke rendering', () => {
   it('highlights only the word speaking at the current video frame', () => {
     frameState.frame = 5; // 166ms -> Break
     const result = render(<TimeBasedSubtitle subtitles={[aligned]} totalDuration={2}/>);
-    expect(screen.getByText('Break')).toHaveStyle({ fontWeight: '900', color: '#22c55e' });
-    expect(screen.getByText('the')).not.toHaveStyle({ color: '#22c55e' });
+    expect(screen.getByText('Break', { selector: '[data-visible-word]' })).toHaveStyle({ fontWeight: '900', color: '#22c55e' });
+    expect(screen.getByText('the', { selector: '[data-visible-word]' })).not.toHaveStyle({ color: '#22c55e' });
     frameState.frame = 14; // 466ms -> the
     result.rerender(<TimeBasedSubtitle subtitles={[aligned]} totalDuration={2}/>);
-    expect(screen.getByText('the')).toHaveStyle({ fontWeight: '900', color: '#22c55e' });
-    expect(screen.getByText('Break')).not.toHaveStyle({ color: '#22c55e' });
+    expect(screen.getByText('the', { selector: '[data-visible-word]' })).toHaveStyle({ fontWeight: '900', color: '#22c55e' });
+    expect(screen.getByText('Break', { selector: '[data-visible-word]' })).not.toHaveStyle({ color: '#22c55e' });
     frameState.frame = 12; // 400ms -> gap, no active word
     result.rerender(<TimeBasedSubtitle subtitles={[aligned]} totalDuration={2}/>);
-    expect(screen.getByText('Break')).not.toHaveStyle({ color: '#22c55e' });
-    expect(screen.getByText('the')).not.toHaveStyle({ color: '#22c55e' });
+    expect(screen.getByText('Break', { selector: '[data-visible-word]' })).not.toHaveStyle({ color: '#22c55e' });
+    expect(screen.getByText('the', { selector: '[data-visible-word]' })).not.toHaveStyle({ color: '#22c55e' });
   });
 
   it('reserves full bold glyph widths while active inner transforms never change outer layout', () => {
