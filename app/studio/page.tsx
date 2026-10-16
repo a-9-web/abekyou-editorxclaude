@@ -8,8 +8,9 @@ import { ProductVideo } from '@/src/ProductVideo';
 import { computeTotalFrames } from '@/src/timeline';
 import { useAppStore } from '@/lib/store';
 import type { Subtitle, VideoResolution } from '@/src/types';
-import { CHANNEL_SUBTITLE_PRESETS, DEFAULT_CHANNEL_SUBTITLES, CHANNEL_SUBTITLE_DEFAULT_KEY,
-  normalizeChannelSubtitles, applyChannelSubtitleSettings, type ChannelSubtitleSettings } from '@/lib/subtitlePresets';
+import { CHANNEL_SUBTITLE_PRESETS, DEFAULT_CHANNEL_SUBTITLES,
+  normalizeChannelSubtitles, applyChannelSubtitleSettings, readChannelSubtitleDefault,
+  saveChannelSubtitleDefault, type ChannelSubtitleSettings } from '@/lib/subtitlePresets';
 import { calculateStudioApproval } from '@/lib/studio/approval-checklist';
 import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
 import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
@@ -120,8 +121,8 @@ export default function StudioPage() {
   useEffect(() => {
     try {
       // Load global channel defaults first, then override with project-specific settings.
-      const globalDefault = window.localStorage.getItem(CHANNEL_SUBTITLE_DEFAULT_KEY);
-      if (globalDefault) setSubtitleSettings(normalizeChannelSubtitles(JSON.parse(globalDefault)));
+      const globalDefault = readChannelSubtitleDefault(window.localStorage);
+      if (globalDefault) setSubtitleSettings(globalDefault);
       const saved = window.localStorage.getItem(STORAGE_KEY);
       if (!saved) return;
       const data = JSON.parse(saved) as Record<string, unknown>;
@@ -213,8 +214,8 @@ export default function StudioPage() {
     setTitle('My YouTube Story');
     setVisualStyle('stickman');
     try {
-      const currentDefault = window.localStorage.getItem(CHANNEL_SUBTITLE_DEFAULT_KEY);
-      setSubtitleSettings(currentDefault ? normalizeChannelSubtitles(JSON.parse(currentDefault)) : {...DEFAULT_CHANNEL_SUBTITLES});
+      const currentDefault = readChannelSubtitleDefault(window.localStorage);
+      setSubtitleSettings(currentDefault ?? {...DEFAULT_CHANNEL_SUBTITLES});
     } catch { setSubtitleSettings({...DEFAULT_CHANNEL_SUBTITLES}); }
     setLastExport(null);
     setExportResolution('1080p');
@@ -1045,7 +1046,7 @@ export default function StudioPage() {
                 </div>
                 <button onClick={() => {
                   try {
-                    window.localStorage.setItem(CHANNEL_SUBTITLE_DEFAULT_KEY, JSON.stringify(subtitleSettings));
+                    saveChannelSubtitleDefault(window.localStorage, subtitleSettings);
                     setStatus('Saved the current caption style as your channel default for new projects.');
                   } catch { setError('Could not save the channel default to localStorage. Check browser privacy/storage settings.'); }
                 }} className="rounded-lg border border-violet-400/40 px-4 py-2 text-sm font-medium text-violet-100">
