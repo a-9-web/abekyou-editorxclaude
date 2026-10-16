@@ -1,6 +1,4 @@
-import 'server-only';
-
-import { copyFile, mkdir, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 
@@ -185,7 +183,8 @@ export async function adoptMedia(slug: string, url: string, kind?: 'assets'|'aud
   const dest=parts[1]==='image'?'assets':parts[1]==='output'?'exports':parts[1]==='audio'?'audio':'assets';
   if (kind && kind!==dest) throw new ProjectStorageError('Media type does not match target folder.');
   const source=path.join(process.cwd(),'public','uploads',parts[1],parts[2]);
-  const target=path.join(directory(slug),dest,parts[2]);
+  const filename=dest==='exports'?'final_'+slug+'.mp4':parts[2];
+  const target=path.join(directory(slug),dest,filename);
   await mkdir(path.dirname(target),{recursive:true});
   try {
     const st=await stat(source);
@@ -194,7 +193,7 @@ export async function adoptMedia(slug: string, url: string, kind?: 'assets'|'aud
   } catch {
     throw new ProjectStorageError('Source media is missing or cannot be imported.',404);
   }
-  return {url:ownPrefix+dest+'/'+parts[2],filename:parts[2],type:dest};
+  return {url:ownPrefix+dest+'/'+filename,filename,type:dest};
 }
 async function adoptReferencedMedia(slug: string, data: StudioProject): Promise<StudioProject> {
   const clones: Record<string,string> = {};
