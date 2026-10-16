@@ -10,6 +10,9 @@ interface StudioPipelineNavProps {
   wordCount: number;
   sceneCount: number;
   busy: boolean;
+  projectSlug?: string;
+  projectChoices?: Array<{slug:string;title:string}>;
+  onNavigateProject?: (slug?:string) => void | Promise<void>;
   onTabChange: (tab: StudioTab) => void;
   onTitleChange: (next: string) => void;
   onReset: () => void;
@@ -18,6 +21,7 @@ interface StudioPipelineNavProps {
 /** One sticky, keyboard-accessible nav for the full Studio pipeline. */
 export function StudioPipelineNav({
   activeTab, completion, title, wordCount, sceneCount, busy,
+  projectSlug, projectChoices=[],onNavigateProject,
   onTabChange, onTitleChange, onReset,
 }: StudioPipelineNavProps) {
   return (
@@ -95,6 +99,19 @@ export function StudioPipelineNav({
             })}
           </div>
         </nav>
+        {projectSlug && onNavigateProject && <div className="flex shrink-0 items-center gap-2">
+          <button type="button" disabled={busy} onClick={() => {void onNavigateProject();}}
+            className="rounded-xl border border-white/15 bg-white/[0.04] px-3 py-2.5 text-xs font-semibold text-slate-200 hover:bg-white/10">
+            All Projects
+          </button>
+          <label className="sr-only" htmlFor="studio-project-switcher">Switch project</label>
+          <select id="studio-project-switcher" aria-label="Switch project" disabled={busy}
+            value={projectSlug} onChange={e => {if(e.target.value!==projectSlug) void onNavigateProject(e.target.value);}}
+            className="max-w-40 rounded-xl border border-white/15 bg-[#202435] px-2 py-2.5 text-xs text-white">
+            {projectChoices.length ? projectChoices.map(project=><option value={project.slug} key={project.slug}>{project.title}</option>)
+              : <option value={projectSlug}>{title}</option>}
+          </select>
+        </div>}
         <button
           type="button"
           onClick={onReset}
