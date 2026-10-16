@@ -167,7 +167,9 @@ const validTab=(v: unknown) => Number.isInteger(v) && Number(v)>=1 && Number(v)<
 
 /** Move legacy shared URLs into this project's copy. No user-controlled
  * absolute paths, symlinks or arbitrary remote URLs may be imported. */
-export async function adoptMedia(slug: string, url: string, kind?: 'assets'|'audio'|'exports') {
+export async function adoptMedia(slug: string, url: string, kind?: 'assets'|'audio'|'exports', desiredFilename?: string) {
+  if (desiredFilename && (!/^scene-\\d{2,3}-(?:kokoro|gemini|edge)\\.(?:wav|mp3)$/.test(desiredFilename) || kind !== 'audio'))
+    throw new ProjectStorageError('Invalid scene audio filename.');
   safeProjectSlug(slug);
   if (typeof url!=='string') throw new ProjectStorageError('Invalid media URL.');
   const ownPrefix='/projects/'+slug+'/';
@@ -185,7 +187,9 @@ export async function adoptMedia(slug: string, url: string, kind?: 'assets'|'aud
   const dest=parts[1]==='image'?'assets':parts[1]==='output'?'exports':parts[1]==='audio'?'audio':'assets';
   if (kind && kind!==dest) throw new ProjectStorageError('Media type does not match target folder.');
   const source=path.join(process.cwd(),'public','uploads',parts[1],parts[2]);
-  const filename=dest==='exports'?'final_'+slug+'.mp4':parts[2];
+  if (desiredFilename && path.extname(desiredFilename).toLowerCase() !== path.extname(parts[2]).toLowerCase())
+    throw new ProjectStorageError('Audio file extension mismatch.');
+  const filename=desiredFilename ?? (dest==='exports'?'final_'+slug+'.mp4':parts[2]);
   const target=path.join(directory(slug),dest,filename);
   await mkdir(path.dirname(target),{recursive:true});
   try {
