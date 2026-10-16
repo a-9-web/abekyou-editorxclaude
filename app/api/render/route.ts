@@ -268,7 +268,7 @@ export async function POST(request: NextRequest) {
 
   const outputName = `output-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp4`;
   const outputLocation = studioTarget
-    ? path.join(studioTarget.directory, studioTarget.filename.replace(/\\.mp4$/,'.render-'+randomUUID()+'.mp4'))
+    ? path.join(studioTarget.directory, studioTarget.filename.replace(/\.mp4$/,'.render-'+randomUUID()+'.mp4'))
     : path.join(process.cwd(), 'public', 'uploads', 'output', outputName);
 
   const encoder = new TextEncoder();
