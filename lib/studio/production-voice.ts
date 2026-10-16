@@ -71,16 +71,18 @@ export function applyNarrationResult(scene: StudioScene, result: NarrationRespon
   if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0 || seconds > 300) {
     throw new Error('Voice API returned an invalid audio duration.');
   }
-  const rate = scene.narrationPlaybackRate ?? 1;
-  if (!Number.isFinite(rate) || rate <= 0) throw new Error('Scene audio playback rate is invalid.');
-  const offset = scene.audioStartTime ?? 0;
-  const duration = Math.min(300, Math.max(1, seconds / rate - offset / rate + 0.25));
+  // A fresh synthesis is a new full-length take, not the old trim/rate.
+  // Sync clip duration to the measured waveform; floor at 1s only because
+  // Studio/Remotion rejects shorter clips.
+  const duration = Math.min(300, Math.max(1, seconds));
   const words = Array.isArray(result.words) && result.words.length ? result.words :
     estimatedWordTimings(scene.narration, seconds);
   return {
     ...scene,
     audioUrl: result.url,
     duration,
+    audioStartTime: 0,
+    narrationPlaybackRate: 1,
     wordTimings: words,
     wordTimingsAudioUrl: result.url,
     wordTimingSource: result.wordTimingStatus === 'aligned' ? 'aligned' : 'estimated',
