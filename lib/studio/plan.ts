@@ -1,5 +1,6 @@
 import type { Subtitle, VideoClip, ClipVisualCue } from '@/src/types';
 import { validateWordTimings, type WordTiming } from './word-timings';
+import type { PendingAssetSlot } from './dual-direction';
 
 export const MAX_STUDIO_SCENES = 80;
 /** Keep below the Edge TTS route's hard limit so edits can be synthesized safely. */
@@ -98,6 +99,8 @@ export interface StudioScene {
   /** Must exactly match audioUrl; prevents reusing stale captions with new audio. */
   wordTimingsAudioUrl?: string;
   visualCues?: ClipVisualCue[];
+  /** Requested variation, overlay, or missing art; lives alongside base image. */
+  pendingAssets?: PendingAssetSlot[];
   // Existing advanced-editor clip properties must round-trip through Studio.
   narrationPlaybackRate?: number;
   audioStartTime?: number;
