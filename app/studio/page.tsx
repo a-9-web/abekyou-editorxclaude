@@ -877,66 +877,129 @@ export default function StudioPage() {
             </aside>
           </section>
           </div>}
-          {activeTab === 2 && <div role="tabpanel" id="studio-step-panel-2" aria-labelledby="studio-step-tab-2">
-          <Section number="2" title="Assets" description="Generate consistent visual batches externally, import image/PDF assets, and fill scene-specific variation slots.">
-            <div className="mb-5 rounded-xl border border-indigo-400/20 bg-indigo-500/5 p-4">
+          {activeTab === 2 && <div role="tabpanel" id="studio-step-panel-2" aria-labelledby="studio-step-tab-2" className="space-y-5">
+            <div className="liquid-glass-panel p-5 sm:p-7">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <h3 className="font-semibold text-indigo-100">Master Asset Generation Instructions</h3>
-                  <p className="mt-1 max-w-2xl text-xs leading-relaxed text-slate-400">
-                    Canonical visual bible, all indexed base and physical micro-variation shots,
-                    exact narration beats, image continuity and 16:9 slide/export rules.
-                    A batch includes {batchSize === 'all' ? 'all required visuals' : batchSize + ' visuals'} in total.
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Step 02 · Visual library</p>
+                  <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">Build your visual world.</h1>
+                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
+                    Generate images using a consistent art direction, import your visuals, then organize the sequence before Direction.
+                  </p>
+                </div>
+                <span className="liquid-glass-card rounded-full px-4 py-2 text-xs text-indigo-200">{assets.length} imported visuals</span>
+              </div>
+              <div className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Asset workflow status">
+                <div className="liquid-glass-card p-4">
+                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Visual identity</p>
+                  <p className="mt-2 text-sm font-semibold text-white">{VISUAL_STYLE_OPTIONS.find(option => option.id === normalizeVisualStyle(visualStyle))?.label ?? 'Custom'}</p>
+                  <p className="mt-1 text-xs text-slate-400">Set in Script & Style</p>
+                </div>
+                <div className="liquid-glass-card p-4">
+                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Generation batch</p>
+                  <p className="mt-2 text-sm font-semibold text-white">{batchSize === 'all' ? 'All required visuals' : batchSize + ' visuals'}</p>
+                  <p className="mt-1 text-xs text-slate-400">Includes physical variations</p>
+                </div>
+                <div className="liquid-glass-card p-4">
+                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Awaiting variations</p>
+                  <p className="mt-2 text-sm font-semibold text-white">{scenes.reduce((sum,scene) => sum + (scene.pendingAssets?.length ?? 0),0)} slots</p>
+                  <p className="mt-1 text-xs text-slate-400">Reserved by Direction</p>
+                </div>
+              </div>
+            </div>
+
+            <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="studio-asset-prompt-heading">
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="max-w-2xl">
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">01 / Generate</p>
+                  <h2 id="studio-asset-prompt-heading" className="mt-2 text-xl font-semibold text-white">Master visual prompt</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-400">
+                    Copy the locked style and character bible to ChatGPT, Gemini or another image tool. Keep the global image numbering consistent across batches and export 16:9 artwork.
                   </p>
                 </div>
                 <CopyPromptButton value={assetPrompt} label="Copy Master Asset Prompt" disabled={!script.trim()} onError={setError} />
               </div>
-              <details className="mt-3 text-sm text-slate-300">
-                <summary className="cursor-pointer text-indigo-200">Preview complete asset prompt</summary>
+              {!script.trim() && <p role="status" className="mt-4 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-3 text-sm text-amber-100">Add a narration script in Step 1 to unlock the generation prompt.</p>}
+              <details className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-300">
+                <summary className="cursor-pointer font-medium text-indigo-200">Preview complete generation instructions</summary>
                 <textarea readOnly value={assetPrompt} aria-label="Master asset prompt preview" rows={12}
                   className="mt-3 w-full rounded-lg border border-white/15 bg-black/20 p-3 font-mono text-xs text-slate-200" />
               </details>
-              <p className="mt-2 text-xs text-slate-500">External AI tools may generate fewer actual images than requested. Reuse the exact locked bible and continue global numbering in later batches.</p>
-            </div>
-            <label className="block cursor-pointer rounded-xl border-2 border-dashed border-indigo-500/30 bg-indigo-500/5 p-6 text-center hover:bg-indigo-500/10">
-              <span className="font-semibold text-indigo-200">Choose PDFs or images (multiple supported)</span>
-              <input disabled={busy} type="file" multiple accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={e => { void addVisuals(e.target.files); e.currentTarget.value = ''; }} />
-            </label>
-            {assets.length > 0 && <div className="mt-4">
-              <p className="mb-3 text-sm text-slate-300">{assets.length} imported visual(s). Drag thumbnails, use arrows, or select a target position (#) to move any image in one step. Scene-to-position matching updates immediately.</p>
-              <div className="grid grid-cols-3 gap-2 sm:grid-cols-5 md:grid-cols-8">
-                {assets.map((asset, i) => <div key={asset.url + i}
-                  draggable={!busy}
-                  onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(i)); setDraggedAsset(i); }}
-                  onDragOver={event => event.preventDefault()}
-                  onDrop={event => { event.preventDefault(); const data = Number(event.dataTransfer.getData('text/plain')); const from = draggedAsset ?? (Number.isInteger(data) ? data : null); if (from !== null) moveAsset(from, i); setDraggedAsset(null); }}
-                  onDragEnd={() => setDraggedAsset(null)}
-                  className="overflow-hidden rounded-lg border border-white/10 bg-black/30 cursor-grab">
-                  <img src={asset.url} alt={asset.name} loading="lazy" draggable={false} className="aspect-video w-full object-cover" />
-                  <p title={asset.name} className="truncate px-2 py-1 text-[10px] text-slate-400">{i + 1}. {asset.name}</p>
-                  <div className="flex justify-around border-t border-white/10 text-xs">
-                    <button disabled={busy || i===0} onClick={() => moveAsset(i,i-1)} className="px-2 py-1.5 disabled:opacity-30" aria-label={'Move ' + asset.name + ' earlier'}>←</button>
-                    <button disabled={busy || i===assets.length-1} onClick={() => moveAsset(i,i+1)} className="px-2 py-1.5 disabled:opacity-30" aria-label={'Move ' + asset.name + ' later'}>→</button>
-                    <label className="flex items-center gap-1 px-1 py-1 text-[10px] text-slate-300" title="Move image directly to any position">#<select aria-label={'Move ' + asset.name + ' to position'} disabled={busy} value={i} onChange={e => moveAsset(i,Number(e.target.value))} className="w-9 bg-[#252936] text-xs text-white">{assets.map((_, p) => <option key={p} value={p}>{p+1}</option>)}</select></label>
-                    <button disabled={busy} onClick={() => removeAsset(i)} className="px-2 py-1.5 text-red-300" aria-label={'Remove ' + asset.name}>×</button>
-                  </div>
-                </div>)}
+              <p className="mt-3 text-xs leading-relaxed text-slate-500">External image tools can return fewer images than requested. Continue the numbering in the next batch; digital camera movement does not require extra artwork.</p>
+            </section>
+
+            <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="studio-asset-import-heading">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">02 / Import</p>
+                  <h2 id="studio-asset-import-heading" className="mt-2 text-xl font-semibold text-white">Project media library</h2>
+                  <p className="mt-2 text-sm text-slate-400">PDF slides are expanded into images. Files are saved inside this project's asset folder.</p>
+                </div>
+                <span className="text-xs text-slate-400">{assets.length} file{assets.length===1?'':'s'} ready</span>
               </div>
-            </div>}
-            {scenes.some(scene => scene.pendingAssets?.length) && <div className="mt-5 rounded-xl border border-amber-500/20 bg-amber-500/5 p-4">
-              <h3 className="font-semibold text-amber-200">Pending recommended visual assets</h3>
-              <p className="mt-1 text-xs text-slate-400">Drop images into their specific reservation slots.
-                Global expected indices are labels, not holes inserted into your existing asset list.</p>
-              <div className="mt-3 grid gap-3 lg:grid-cols-2">
+              <label className={"mt-5 flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed p-8 text-center transition-colors " +
+                (busy ? 'cursor-not-allowed border-white/10 opacity-50' : 'border-indigo-400/30 bg-indigo-500/[0.06] hover:border-indigo-300/60 hover:bg-indigo-500/10')}>
+                <span aria-hidden="true" className="mb-3 grid size-12 place-items-center rounded-2xl border border-indigo-400/30 bg-indigo-500/15 text-2xl text-indigo-200">+</span>
+                <span className="text-base font-semibold text-indigo-100">Choose PDFs or images (multiple supported)</span>
+                <span className="mt-2 text-xs text-slate-400">PNG, JPG, WebP, GIF or PDF · select multiple files in one batch</span>
+                <input disabled={busy} type="file" multiple accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif" className="sr-only"
+                  onChange={e => { void addVisuals(e.target.files); e.currentTarget.value = ''; }} />
+              </label>
+              {assets.length === 0 ? <div className="mt-5 rounded-xl border border-white/10 bg-white/[0.02] px-5 py-8 text-center">
+                <p className="text-sm font-medium text-slate-200">No artwork imported yet</p>
+                <p className="mt-2 text-xs text-slate-400">Start with the master prompt above, then import your generated images or slides.</p>
+              </div> : <div className="mt-6">
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-white">Ordered visual sequence</h3>
+                    <p className="mt-1 text-xs text-slate-400">Drag cards, use arrow buttons or choose an exact position. Scene mappings update when images move.</p>
+                  </div>
+                  <span className="text-xs text-slate-500">Sequence positions start at 1</span>
+                </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+                  {assets.map((asset, i) => <div key={asset.url + i}
+                    draggable={!busy}
+                    onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(i)); setDraggedAsset(i); }}
+                    onDragOver={event => event.preventDefault()}
+                    onDrop={event => { event.preventDefault(); const data = Number(event.dataTransfer.getData('text/plain')); const from = draggedAsset ?? (Number.isInteger(data) ? data : null); if (from !== null) moveAsset(from, i); setDraggedAsset(null); }}
+                    onDragEnd={() => setDraggedAsset(null)}
+                    className="group min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] transition-colors hover:border-indigo-400/35">
+                    <div className="relative bg-black/30">
+                      <img src={asset.url} alt={asset.name} loading="lazy" draggable={false} className="aspect-video w-full object-cover" />
+                      <span className="absolute left-2 top-2 rounded-md border border-white/20 bg-black/75 px-2 py-1 text-xs font-semibold text-white">#{i+1}</span>
+                    </div>
+                    <p title={asset.name} className="truncate px-3 pt-3 text-xs font-medium text-slate-200">{asset.name}</p>
+                    <div className="mt-2 flex items-center justify-between gap-1 border-t border-white/10 px-2 py-2">
+                      <button type="button" disabled={busy || i===0} onClick={() => moveAsset(i,i-1)} className="rounded-md px-2 py-1 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-30" aria-label={'Move ' + asset.name + ' earlier'}>←</button>
+                      <button type="button" disabled={busy || i===assets.length-1} onClick={() => moveAsset(i,i+1)} className="rounded-md px-2 py-1 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-30" aria-label={'Move ' + asset.name + ' later'}>→</button>
+                      <label className="flex items-center gap-1 text-[10px] text-slate-400" title="Move image directly to any position">#
+                        <select aria-label={'Move ' + asset.name + ' to position'} disabled={busy} value={i} onChange={e => moveAsset(i,Number(e.target.value))} className="w-11 rounded bg-[#252936] p-1 text-xs text-white">
+                          {assets.map((_, p) => <option key={p} value={p}>{p+1}</option>)}
+                        </select>
+                      </label>
+                      <button type="button" disabled={busy} onClick={() => removeAsset(i)} className="rounded-md px-2 py-1 text-xs text-rose-300 hover:bg-rose-500/10 disabled:opacity-30" aria-label={'Remove ' + asset.name}>×</button>
+                    </div>
+                  </div>)}
+                </div>
+              </div>}
+            </section>
+
+            {scenes.some(scene => scene.pendingAssets?.length) && <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="studio-pending-assets-heading">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-300">03 / Complete</p>
+              <h2 id="studio-pending-assets-heading" className="mt-2 text-xl font-semibold text-white">Pending recommended visual assets</h2>
+              <p className="mt-2 text-sm text-slate-400">Upload each variation into its reserved scene slot. Expected global indices are labels, not empty positions inserted into your current library.</p>
+              <div className="mt-5 grid gap-3 lg:grid-cols-2">
                 {scenes.flatMap((scene,index) => (scene.pendingAssets ?? []).map(slot => (
                   <PendingAssetDropZone key={slot.id} slot={slot} sceneLabel={'Scene ' + (index+1)}
                     disabled={busy} onUpload={file => uploadPendingVariation(scene.id,slot.id,file)} />
                 )))}
               </div>
-            </div>}
-            <p className="mt-3 text-xs text-slate-500">AI image generation still happens in ChatGPT/Gemini or Gamma; save the images/PDF and import them here. This app does not remotely control your ChatGPT account.</p>
-          </Section>
-
+            </section>}
+            <div className="flex flex-wrap items-center justify-between gap-4 px-1">
+              <p className="max-w-xl text-xs text-slate-400">Your library and asset order are saved with this project. The next step maps your visuals to narrated scenes; generating new timed cuts still requires Direction approval.</p>
+              <button type="button" disabled={busy || !hydrated} onClick={() => setActiveTab(3)}
+                className="liquid-btn-primary px-6 py-3 text-sm">Continue to Direction →</button>
+            </div>
           </div>}
           {activeTab === 3 && <div role="tabpanel" id="studio-step-panel-3" aria-labelledby="studio-step-tab-3">
           <Section number="3" title="Direction" description="Inspect imported art, map every shot, and approve narration-aligned direction before generating audio.">
