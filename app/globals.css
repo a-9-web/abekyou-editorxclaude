@@ -139,3 +139,70 @@ video::cue {
   .studio-ui button { transition: none; }
   .studio-ui button:not(:disabled):active { transform: none; }
 }
+
+
+/* Standalone Studio liquid-glass skin.
+   Two STATIC ambient gradients; avoid animated backdrop/moving blur meshes.
+   Keep blur on main workspace panels and header, never the thumbnail grid. */
+.studio-ui {
+  min-height: 100vh;
+  background-color: #06080f;
+  background-image:
+    radial-gradient(circle at 15% 10%, rgba(99, 102, 241, 0.14), transparent 45%),
+    radial-gradient(circle at 85% 20%, rgba(6, 182, 212, 0.10), transparent 45%);
+  background-attachment: fixed;
+}
+.liquid-glass-nav {
+  background-color: rgba(255, 255, 255, 0.04);
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+              0 10px 30px rgba(0, 0, 0, 0.45);
+}
+.liquid-glass-panel {
+  background: linear-gradient(to bottom, rgba(255,255,255,0.07), rgba(255,255,255,0.02));
+  -webkit-backdrop-filter: blur(24px);
+  backdrop-filter: blur(24px);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 1.5rem;
+  box-shadow: inset 0 1px 1px 0 rgba(255,255,255,0.20),
+              0 24px 60px rgba(0,0,0,0.5);
+}
+.liquid-glass-card {
+  background-color: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.10);
+  border-radius: 1rem;
+  box-shadow: inset 0 1px 0 0 rgba(255,255,255,0.12);
+  transition: background-color 160ms ease, border-color 160ms ease;
+}
+.liquid-glass-card:hover { background-color: rgba(255,255,255,0.06); }
+.liquid-btn-primary {
+  background: linear-gradient(to right, #6366f1, #4f46e5, #0891b2);
+  color: #fff;
+  font-weight: 600;
+  border-radius: 0.75rem;
+  box-shadow: inset 0 1px 0 0 rgba(255,255,255,0.3),
+              0 8px 20px rgba(79,70,229,0.35);
+  transition: filter 150ms ease, transform 150ms ease;
+  cursor: pointer;
+}
+.liquid-btn-primary:hover:not(:disabled) { filter: brightness(1.1); }
+.liquid-btn-primary:active:not(:disabled) { transform: scale(0.98); }
+.liquid-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
+.studio-step-input {
+  width: 100%;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(6,8,15,0.60);
+  color: #f8fafc;
+  border-radius: 0.875rem;
+  outline: none;
+  transition: border-color 140ms ease;
+}
+.studio-step-input:focus { border-color: rgba(129,140,248,0.7); }
+@media (prefers-reduced-motion: reduce) {
+  .liquid-glass-card, .liquid-btn-primary, .studio-step-input {
+    transition: none;
+  }
+  .liquid-btn-primary:active:not(:disabled) { transform: none; }
+}
