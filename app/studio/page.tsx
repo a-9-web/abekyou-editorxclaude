@@ -67,19 +67,6 @@ function mediaDuration(url: string): Promise<number> {
   });
 }
 function soundKey(name: string) { return name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
-function Section({ number, title, description, children }: { number: string; title: string; description: string; children: React.ReactNode }) {
-  return (
-    <section className="liquid-glass-panel p-5 md:p-7">
-      <div className="mb-5 flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/20 font-semibold text-indigo-300">{number}</div>
-        <div><h2 className="text-xl font-semibold text-white">{title}</h2><p className="mt-1 text-sm text-slate-400">{description}</p></div>
-      </div>
-      {children}
-    </section>
-  );
-}
-
-
 export default function StudioPage() {
   const [title, setTitle] = useState('My YouTube Story');
   const [projectSlug,setProjectSlug] = useState('');
@@ -136,7 +123,6 @@ export default function StudioPage() {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [approved, setApproved] = useState(false);
-  const [showSceneDetails, setShowSceneDetails] = useState(false);
 
   // Disk project is the sole source of truth; the old singleton localStorage
   // draft can only be imported from the project hub with explicit confirmation.
@@ -372,7 +358,6 @@ export default function StudioPage() {
     setDirectionWarning('');
     setDirectionReport(null);
     setLockedDirection(false);
-    setShowSceneDetails(false);
     setApproved(false);
     setError('');
     setStatus('New blank Studio project ready. Uploaded media files remain on disk; delete them separately if needed.');
@@ -802,8 +787,6 @@ export default function StudioPage() {
     finally{setBusy(false);}
   };
 
-  const sceneSelect = (i: number) => assets.findIndex(a => a.url === (scenes[i].imageUrl || assets[scenes[i].visualIndex ?? -1]?.url));
-
   return (
     <main className="studio-ui min-h-screen pb-20 text-slate-100">
       <StudioPipelineNav
@@ -1006,7 +989,7 @@ export default function StudioPage() {
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">02 / Import</p>
                   <h2 id="studio-asset-import-heading" className="mt-2 text-xl font-semibold text-white">Project media library</h2>
-                  <p className="mt-2 text-sm text-slate-400">PDF slides are expanded into images. Files are saved inside this project's asset folder.</p>
+                  <p className="mt-2 text-sm text-slate-400">PDF slides are expanded into images. Files are saved inside this project’s asset folder.</p>
                 </div>
                 <span className="text-xs text-slate-400">{assets.length} file{assets.length===1?'':'s'} ready</span>
               </div>
@@ -1530,7 +1513,7 @@ export default function StudioPage() {
                   <span>I have reviewed the visuals, narration, audio levels, and captions. I approve this video for final rendering.</span>
                 </label>
                 <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-4">
-                  <p className="text-xs text-slate-400">Rendering uses the selected resolution and saves inside this project's exports folder.</p>
+                  <p className="text-xs text-slate-400">Rendering uses the selected resolution and saves inside this project’s exports folder.</p>
                   <button type="button" disabled={busy||!approved||!approvalChecklist.canExport||!projectSlug}
                     onClick={()=>void exportVideo()} className="liquid-btn-primary px-7 py-3.5 text-sm disabled:cursor-not-allowed disabled:opacity-35">
                     {busy?'Rendering '+exportResolution+' MP4…':'Render Approved '+exportResolution+' MP4'}
