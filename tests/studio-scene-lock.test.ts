@@ -6,7 +6,7 @@ import { attachPendingAssets } from '@/lib/studio/dual-direction';
 const plan=(line:string) => parseDirectorPlan(JSON.stringify({title:'Film',scenes:[{narration:line,visualIndex:0,transition:'none'}]})).scenes[0];
 describe('Direction scene lock',()=>{
   it('keeps recorded audio, exact timing and word boundaries for unchanged narration',()=>{
-    const old:StudioScene={...plan('Same line.'),audioUrl:'/projects/a/audio/voice.mp3',duration:11,wordTimings:[{word:'Same',start:0,end:0.3}],wordTimingsAudioUrl:'/projects/a/audio/voice.mp3',wordTimingSource:'aligned'};
+    const old:StudioScene={...plan('Same line.'),audioUrl:'/projects/a/audio/voice.mp3',duration:11,wordTimings:[{word:'Same',startMs:0,endMs:300}],wordTimingsAudioUrl:'/projects/a/audio/voice.mp3',wordTimingSource:'aligned'};
     const next=lockDirectionScenes([old],[{...plan('Same line.'),visualIndex:3,title:'Scene 1(i)'}]);
     expect(next[0]).toMatchObject({audioUrl:old.audioUrl,duration:11,visualIndex:3,title:'Scene 1(i)',wordTimingsAudioUrl:old.audioUrl});
     expect(next[0].wordTimings).toEqual(old.wordTimings);
