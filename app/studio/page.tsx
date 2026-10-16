@@ -166,6 +166,11 @@ export default function StudioPage() {
         if(data.exportResolution==='720p'||data.exportResolution==='1080p')setExportResolution(data.exportResolution);
         if(typeof data.bgmVolume==='number'&&Number.isFinite(data.bgmVolume))setBgmVolume(Math.max(0,Math.min(1,data.bgmVolume)));
         if(typeof data.directorJson==='string')setDirectorJson(data.directorJson);
+        if(data.directionMode==='reviewer'||data.directionMode==='generator')setDirectionMode(data.directionMode);
+        if(data.lastExport && typeof data.lastExport==='object' &&
+          typeof (data.lastExport as {url?:unknown}).url==='string' &&
+          typeof (data.lastExport as {filename?:unknown}).filename==='string')
+          setLastExport(data.lastExport as {url:string;filename:string});
         setHydrated(true);setSaveState('saved');
       }catch(err){if(!cancelled){setError(err instanceof Error?err.message:String(err));setSaveState('error');}}
     };
@@ -180,11 +185,11 @@ export default function StudioPage() {
     sfxLibrary,bgmUrl,bgmVolume,voice,voiceEngine,kokoroVoice,
     geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
     subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,
-    directorJson,assetPrompt:undefined,proPrompt:undefined,
+    directorJson,directionMode,lastExport,assetPrompt:undefined,proPrompt:undefined,
   }),[title,activeTab,visualStyle,customStyle,batchSize,script,scenes,assets,
     sfxLibrary,bgmUrl,bgmVolume,voice,voiceEngine,kokoroVoice,
     geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
-    subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,directorJson]);
+    subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,directorJson,directionMode,lastExport]);
   // Prompt sidecars are set below, after memoized prompt generation.
   const flushProject=useCallback(async()=>{
     if(!hydrated||!projectSlug||!saveQueueRef.current)return;
