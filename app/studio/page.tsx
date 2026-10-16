@@ -196,13 +196,13 @@ export default function StudioPage() {
   const unvoiced = clips.filter(c => !c.audioUrl).length;
   const missingSfx = preparedScenes.filter(s => s.sfx && !s.sfxUrl).length;
   const seconds = clips.reduce((sum, clip) => sum + clip.duration, 0);
+  const approvalChecklist = useMemo(() => calculateStudioApproval(preparedScenes, clips, assets), [preparedScenes, clips, assets]);
   const wordCount = useMemo(() => studioWordCount(script), [script]);
   const stepCompletion = useMemo(() => studioStepCompletion({
     script, assetCount: assets.length, sceneCount: scenes.length,
     voicedScenes: scenes.filter(scene => !!scene.audioUrl).length,
     matchedScenes: approvalChecklist.matchedScenes, hasSubtitles: subtitles.length > 0, approved,
   }), [script, assets.length, scenes, approvalChecklist.matchedScenes, subtitles.length, approved]);
-  const approvalChecklist = useMemo(() => calculateStudioApproval(preparedScenes, clips, assets), [preparedScenes, clips, assets]);
   const styleDescription = visualStyle === 'custom' ? customStyle.trim() || 'user-defined style' : visualStyle;
   const promptOptions = useMemo<PromptBuildInput>(() => ({
     title, script, visualStyle, customStyle, batchSize,
