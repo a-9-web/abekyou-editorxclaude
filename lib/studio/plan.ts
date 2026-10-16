@@ -98,6 +98,8 @@ export interface StudioScene {
   wordTimings?: WordTiming[];
   /** Must exactly match audioUrl; prevents reusing stale captions with new audio. */
   wordTimingsAudioUrl?: string;
+  /** Actual acoustic word boundaries for Edge; estimated for Gemini/Kokoro. */
+  wordTimingSource?: 'aligned' | 'estimated';
   visualCues?: ClipVisualCue[];
   /** Requested variation, overlay, or missing art; lives alongside base image. */
   pendingAssets?: PendingAssetSlot[];
