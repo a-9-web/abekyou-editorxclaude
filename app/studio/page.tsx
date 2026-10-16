@@ -64,7 +64,7 @@ function mediaDuration(url: string): Promise<number> {
 function soundKey(name: string) { return name.replace(/\.[^.]+$/, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function Section({ number, title, description, children }: { number: string; title: string; description: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl border border-white/10 bg-[#161923] p-5 md:p-7">
+    <section className="liquid-glass-panel p-5 md:p-7">
       <div className="mb-5 flex items-start gap-3">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/20 font-semibold text-indigo-300">{number}</div>
         <div><h2 className="text-xl font-semibold text-white">{title}</h2><p className="mt-1 text-sm text-slate-400">{description}</p></div>
@@ -649,185 +649,144 @@ export default function StudioPage() {
   const sceneSelect = (i: number) => assets.findIndex(a => a.url === (scenes[i].imageUrl || assets[scenes[i].visualIndex ?? -1]?.url));
 
   return (
-    <main className="studio-ui min-h-screen bg-[#0b0d14] pb-24 text-slate-100">
-      <div className="mx-auto max-w-6xl px-4 py-9 md:px-8">
-        <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+    <main className="studio-ui min-h-screen pb-20 text-slate-100">
+      <StudioPipelineNav
+        activeTab={activeTab}
+        completion={stepCompletion}
+        title={title}
+        wordCount={wordCount}
+        sceneCount={scenes.length}
+        busy={busy || !hydrated}
+        onTabChange={setActiveTab}
+        onTitleChange={next => { setTitle(next); setApproved(false); }}
+        onReset={resetProject}
+      />
+      <div className="mx-auto max-w-[1500px] px-4 py-7 sm:px-6 lg:px-8">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.2em] text-indigo-400">Production Studio · no paid AI API</p>
-            <h1 className="text-3xl font-bold md:text-4xl">Script → Finished video</h1>
-            <p className="mt-2 max-w-2xl text-sm text-slate-400">
-              ChatGPT Plus or Gemini directs the scenes through JSON. Your Windows PC assembles audio, visuals, motion, captions and the final MP4.
-            </p>
+            <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">AI video production pipeline</p>
+            <h2 className="mt-1 text-lg font-medium text-white">
+              Step {activeTab} of 6 <span className="text-slate-500">/</span> {STUDIO_STEPS[activeTab-1].title}
+            </h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button onClick={resetProject} disabled={busy || !hydrated} className="rounded-xl border border-red-500/40 px-4 py-2 text-sm font-semibold text-red-300 hover:bg-red-500/10 disabled:opacity-40" title="Clear script, scenes, asset assignments, generated audio references and music">Reset project</button>
-            <Link href="/" className="rounded-xl border border-white/15 px-4 py-2 text-sm hover:bg-white/10">Classic uploader</Link>
-          </div>
+          <span className="liquid-glass-card rounded-full px-4 py-2 text-xs text-slate-400">
+            {assets.length} visuals · {scenes.length} scenes · {wordCount} words
+          </span>
         </div>
-        {error && <div role="alert" className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-200">{error}<button onClick={() => setError('')} className="ml-4 underline">Dismiss</button></div>}
-        {status && <div aria-live="polite" className="mb-5 rounded-xl border border-indigo-500/30 bg-indigo-500/10 p-3 text-sm text-indigo-200">{busy ? 'Working · ' : ''}{status}</div>}
-
-        <div className="space-y-6">
-          <Section number="1" title="Start with Script & Style" description="One source script, one visual identity, and a batch size that counts ALL generated base and micro-variation frames.">
-            <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(260px,330px)]">
-              <div className="min-w-0">
-                <label className="mb-2 block text-sm text-slate-300" htmlFor="studio-project-title">Project title</label>
-                <input id="studio-project-title" value={title} onChange={e => { setTitle(e.target.value); setApproved(false); }} maxLength={150} className="mb-4 w-full rounded-xl border border-white/15 bg-black/30 p-3 text-white" />
-                <label className="mb-2 block text-sm text-slate-300" htmlFor="studio-script">Full narration script</label>
-                <textarea id="studio-script" value={script} onChange={e => { setScript(e.target.value); setDirectionReport(null); setApproved(false); }} rows={11} maxLength={50000} placeholder="Paste the whole YouTube script here. Asset and direction prompts update automatically…" className="w-full rounded-xl border border-white/15 bg-black/30 p-4 leading-relaxed text-white" />
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs text-slate-400">{script.trim().split(/\s+/).filter(Boolean).length} words · Original narration stays editable</span>
-                  <button disabled={!script.trim() || busy} onClick={createDraft} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold disabled:opacity-40">Create automatic draft scenes</button>
-                </div>
-              </div>
-              <aside className="space-y-5 rounded-xl border border-indigo-400/20 bg-indigo-500/5 p-4" aria-label="Global production settings">
+        {error && <div role="alert" className="mb-5 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+          {error}<button onClick={() => setError('')} className="ml-4 underline">Dismiss</button>
+        </div>}
+        {status && <div aria-live="polite" className="mb-5 rounded-2xl border border-indigo-500/30 bg-indigo-500/[0.08] p-3 text-sm text-indigo-200">
+          {busy ? 'Working · ' : ''}{status}
+        </div>}
+        <div className="min-h-[480px]">
+          {activeTab === 1 && <div role="tabpanel" id="studio-step-panel-1" aria-labelledby="studio-step-tab-1">
+          <section className="grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]" aria-label="Script and visual style workspace">
+            <div className="liquid-glass-panel flex min-w-0 flex-col p-5 sm:p-7">
+              <div className="mb-6 flex items-start justify-between gap-4">
                 <div>
-                  <label className="block text-sm font-semibold text-slate-200" htmlFor="studio-visual-style">Visual style</label>
-                  <select id="studio-visual-style" value={normalizeVisualStyle(visualStyle)}
-                    onChange={e => { setVisualStyle(e.target.value as VisualStyleId); setApproved(false); }}
-                    className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-sm text-white">
-                    {VISUAL_STYLE_OPTIONS.map(option => <option value={option.id} key={option.id}>{option.label}</option>)}
-                  </select>
-                  {normalizeVisualStyle(visualStyle) === 'custom' && <label className="mt-3 block text-xs text-slate-300" htmlFor="studio-custom-style">
-                    Custom visual rules
-                    <textarea id="studio-custom-style" value={customStyle} onChange={e => { setCustomStyle(e.target.value); setApproved(false); }} rows={5}
-                      placeholder="Describe lens, palette, recurring characters, subject references, lighting, artistic medium, textures and continuity rules."
-                      className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-sm text-white" />
-                  </label>}
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">Step 01 · Foundation</p>
+                  <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">Your story begins here.</h1>
+                  <p className="mt-2 text-sm text-slate-400">One source of truth for the full video narration.</p>
                 </div>
-                <div>
-                  <label className="block text-sm font-semibold text-slate-200" htmlFor="studio-batch-size">Scene batch size</label>
-                  <select id="studio-batch-size" value={batchSize === 'all' ? 'all' : [10,20,25,30,40].includes(batchSize) ? String(batchSize) : 'custom'}
-                    onChange={e => { const next = e.target.value; setBatchSize(next === 'custom' ? normalizeBatchSize(customBatchInput) : normalizeBatchSize(next)); }}
-                    className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-sm text-white">
-                    {[10,20,25,30,40].map(n => <option key={n} value={n}>{n} visuals</option>)}
-                    <option value="all">All visuals</option>
-                    <option value="custom">Custom number…</option>
-                  </select>
-                  {(typeof batchSize === 'number' && ![10,20,25,30,40].includes(batchSize)) && <label className="mt-3 block text-xs text-slate-300" htmlFor="studio-custom-batch">
-                    Custom images per batch (1–1000)
-                    <input id="studio-custom-batch" inputMode="numeric" type="number" min="1" max="1000" step="1" value={customBatchInput}
-                      onChange={e => {
-                        const entered = e.target.value;
-                        setCustomBatchInput(entered);
-                        if (/^[1-9]\d{0,3}$/.test(entered) && Number(entered) <= 1000) setBatchSize(Number(entered));
-                      }}
-                      className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-white" />
-                  </label>}
-                  <p className="mt-3 text-xs leading-relaxed text-slate-400">
-                    Includes new base images AND physical sub-scene variations. Camera zooms or highlights that reuse artwork do not count.
-                    These settings immediately update both prompts below.
-                  </p>
+                <span className="liquid-glass-card whitespace-nowrap rounded-full px-3 py-1.5 text-xs text-indigo-200">SCRIPT EDITOR</span>
+              </div>
+              <label htmlFor="studio-project-title" className="mb-2 text-sm font-medium text-slate-300">Project Title</label>
+              <input id="studio-project-title" value={title}
+                onChange={event => { setTitle(event.target.value); setApproved(false); }}
+                maxLength={150} placeholder="Name this video..."
+                className="studio-step-input mb-6 px-4 py-3.5 text-base font-medium" />
+              <label htmlFor="studio-script" className="mb-2 text-sm font-medium text-slate-300">Full Narration Script</label>
+              <textarea id="studio-script" value={script}
+                onChange={event => { setScript(event.target.value); setDirectionReport(null); setApproved(false); }}
+                rows={18} maxLength={50000} spellCheck
+                placeholder="Paste your full script, or start writing here..."
+                className="studio-step-input min-h-[350px] w-full flex-1 resize-y px-5 py-4 text-sm leading-7 placeholder:text-slate-600 sm:text-base" />
+              <div className="mt-4 flex flex-wrap gap-2" aria-label="Live script metrics">
+                <span className="liquid-glass-card rounded-full px-3 py-2 text-xs text-slate-200"><strong>{wordCount}</strong> words</span>
+                <span className="liquid-glass-card rounded-full px-3 py-2 text-xs text-slate-200"><strong>~{studioSpeakingTime(wordCount)}</strong> speaking time · 150 WPM</span>
+                <span className="liquid-glass-card rounded-full px-3 py-2 text-xs text-slate-200"><strong>{script.length}</strong> characters</span>
+              </div>
+              <p className="mt-5 rounded-xl border border-indigo-400/15 bg-indigo-500/[0.06] p-4 text-sm leading-relaxed text-indigo-100/85">
+                Write or paste your full script here. Scene splitting and visual indexing happen in Step 3 (Direction) before voice generation so your audio is never overwritten.
+              </p>
+            </div>
+            <aside className="liquid-glass-panel flex h-fit flex-col gap-6 p-5 sm:p-7" aria-label="Global style and batch identity">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Production identity</p>
+                <h2 className="mt-2 text-xl font-semibold text-white">Style & Batch</h2>
+                <p className="mt-2 text-sm leading-relaxed text-slate-400">Define the look before creating art. Changes update your prompt engine instantly.</p>
+              </div>
+              <label className="block text-sm font-medium text-slate-200" htmlFor="studio-visual-style">
+                Visual Style
+                <select id="studio-visual-style" value={normalizeVisualStyle(visualStyle)}
+                  onChange={e => { setVisualStyle(e.target.value as VisualStyleId); setApproved(false); }}
+                  className="studio-step-input mt-2 px-4 py-3.5 text-sm">
+                  {VISUAL_STYLE_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+                </select>
+              </label>
+              {normalizeVisualStyle(visualStyle) === 'custom' &&
+                <label className="block text-sm font-medium text-slate-200" htmlFor="studio-custom-style">
+                  Custom Style Bible
+                  <textarea id="studio-custom-style" value={customStyle} rows={5}
+                    onChange={e => { setCustomStyle(e.target.value); setApproved(false); }}
+                    placeholder="Color palette, characters, backgrounds, lens, lighting, drawing rules and era..."
+                    className="studio-step-input mt-2 p-3 text-sm leading-6" />
+                </label>}
+              <label className="block text-sm font-medium text-slate-200" htmlFor="studio-batch-size">
+                Visual Batch Size
+                <select id="studio-batch-size"
+                  value={batchSize === 'all' ? 'all' : [10,20,25,30,40].includes(batchSize) ? String(batchSize) : 'custom'}
+                  onChange={e => {
+                    const next = e.target.value;
+                    if (next === 'custom') {
+                      const n = normalizeBatchSize(customBatchInput);
+                      const custom = [10,20,25,30,40].includes(n as number) ? 21 : n;
+                      setCustomBatchInput(String(custom));
+                      setBatchSize(custom);
+                    } else setBatchSize(normalizeBatchSize(next));
+                  }}
+                  className="studio-step-input mt-2 px-4 py-3.5 text-sm">
+                  {[10,20,25,30,40].map(n => <option key={n} value={n}>{n} visuals per batch</option>)}
+                  <option value="all">All required visuals</option>
+                  <option value="custom">Custom integer…</option>
+                </select>
+              </label>
+              {typeof batchSize === 'number' && ![10,20,25,30,40].includes(batchSize) &&
+                <label className="block text-sm font-medium text-slate-200" htmlFor="studio-custom-batch">
+                  Custom batch count (1–1000)
+                  <input id="studio-custom-batch" inputMode="numeric" type="number" min="1" max="1000"
+                    step="1" value={customBatchInput}
+                    onChange={e => {
+                      setCustomBatchInput(e.target.value);
+                      if (/^[1-9]\d{0,3}$/.test(e.target.value) && Number(e.target.value) <= 1000)
+                        setBatchSize(Number(e.target.value));
+                    }}
+                    className="studio-step-input mt-2 px-4 py-3.5 text-sm" />
+                </label>}
+              <div className="liquid-glass-card space-y-3 p-4">
+                <p className="text-xs uppercase tracking-widest text-slate-400">Current setup</p>
+                <div className="flex flex-wrap gap-2">
+                  <span className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold text-indigo-200">
+                    {VISUAL_STYLE_OPTIONS.find(option => option.id === normalizeVisualStyle(visualStyle))?.label ?? 'Stickman (Minimalist)'}
+                  </span>
+                  <span className="rounded-full border border-cyan-400/25 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-200">
+                    {batchSize === 'all' ? 'ALL visuals' : batchSize + ' visuals / batch'}
+                  </span>
                 </div>
-              </aside>
-            </div>
-          </Section>
-
-          <Section number="2" title="Production Voiceover" description="Generate, audition, or import narration and music. Scenes can be drafted in Section 1 or refined later in Direction Engine.">
-            <div className="mb-4 grid gap-3 rounded-xl border border-violet-400/25 bg-violet-500/5 p-4 lg:grid-cols-2">
-              <label className="text-sm font-semibold text-slate-200">Voice Engine
-                <select aria-label="Voice Engine Selector" value={voiceEngine}
-                  onChange={e => setVoiceEngine(e.target.value as VoiceEngine)}
-                  className="mt-2 block w-full rounded-xl border border-white/15 bg-[#252936] p-3 text-white">
-                  <option value="gemini">Gemini 3.8 Flash TTS (cloud expressive)</option>
-                  <option value="kokoro">Kokoro 82M (local CPU / free)</option>
-                  <option value="edge">Edge-TTS (online fallback)</option>
-                </select>
-              </label>
-              <div className="text-xs leading-relaxed text-slate-300">
-                {voiceEngine === 'gemini' ? 'Gemini: natural expressive cloud speech; consumes available API quota. Your key stays in .env.local.' :
-                  voiceEngine === 'kokoro' ? 'Kokoro: local open-source CPU synthesis after initial ONNX model download. First run may take several minutes; no GPU is required.' :
-                  'Edge: free online speech service, with measured per-word boundaries. It is NOT an offline engine.'}
+                <p className="text-xs leading-relaxed text-slate-400">
+                  Each batch counts base images and physical sub-scene variations, but not digital camera moves using existing images.
+                </p>
               </div>
-            </div>
-            {voiceEngine === 'kokoro' && <label className="mb-4 block text-sm text-slate-300">
-              Kokoro 82M Voice
-              <select aria-label="Kokoro Voice" value={kokoroVoice}
-                onChange={e => setKokoroVoice(e.target.value as KokoroVoice)}
-                className="mt-2 block w-full rounded-xl border border-white/15 bg-[#252936] p-3 text-white">
-                <option value="af_heart">af_heart · Conversational female</option>
-                <option value="am_adam">am_adam · Grounded male</option>
-                <option value="am_michael">am_michael · Documentary male</option>
-                <option value="bf_emma">bf_emma · British female</option>
-              </select>
-            </label>}
-            {voiceEngine === 'gemini' && <div className="mb-4 grid gap-3 sm:grid-cols-2">
-              <label className="text-sm text-slate-300">Gemini TTS model
-                <select value={geminiVoiceModel} onChange={e => setGeminiVoiceModel(e.target.value)}
-                  className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white">
-                  <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS</option>
-                  <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS</option>
-                </select>
-              </label>
-              <label className="text-sm text-slate-300">Gemini actor
-                <select value={geminiVoiceName} onChange={e => setGeminiVoiceName(e.target.value)}
-                  className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white">
-                  {['Kore','Puck','Charon','Zephyr','Fenrir'].map(name => <option value={name} key={name}>{name}</option>)}
-                </select>
-              </label>
-              <label className="sm:col-span-2 text-sm text-slate-300">Expressive delivery · tone, pace and style (not spoken)
-                <textarea aria-label="Expressive voice delivery" value={geminiVoiceStyle} maxLength={400}
-                  onChange={e => setGeminiVoiceStyle(e.target.value)} rows={2}
-                  placeholder="Warm, intimate narration; measured pauses, natural pace, quiet emphasis; never announcer-like."
-                  className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white" />
-              </label>
-            </div>}
-
-            <div className="flex flex-wrap items-end gap-3">
-              {voiceEngine === 'edge' && <label className="flex-1 text-sm text-slate-300">Edge narrator voice
-                <select value={voice} onChange={e => setVoice(e.target.value)} className="mt-2 block w-full rounded-xl border border-white/15 bg-[#222633] p-3 text-white">
-                  {VOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>}
-              {voiceEngine === 'edge' && <button onClick={() => void testVoice()} disabled={busy} className="rounded-xl border border-indigo-400/50 px-5 py-3 font-semibold text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-40">Test Edge voice</button>}
-              <button onClick={() => void generateVoices()} disabled={!scenes.length || busy} className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold hover:bg-indigo-500 disabled:opacity-40">Generate All Scenes Audio</button>
-            </div>
-            {voiceSampleUrl && <audio controls src={voiceSampleUrl} className="mt-3 w-full max-w-md" aria-label="Test voice sample" />}
-            <p className="mt-2 text-xs text-slate-500">Audio generation runs sequentially to respect memory and provider limits. Gemini/Kokoro word highlighting uses estimated timings; Edge supplies measured WordBoundary events. The old generated audio files are retained for safe rollback and cleaned by the existing upload retention policy.</p>
-            {voiceEngine === 'gemini' && <div className="mt-5 rounded-xl border border-violet-400/20 bg-violet-500/5 p-4">
-              <p className="font-semibold text-violet-200">Expressive TTS audition · experimental (short sample only)</p>
-              <p className="mt-1 text-xs text-slate-400">Gemini 3.8 uses the same script but follows voice-direction metadata. Each new click calls Google&apos;s API using your key; listen and compare before deciding whether to use it for full videos.</p>
-              <label className="mt-3 block text-xs text-slate-300">Audition words (identical input for Edge and Gemini)
-                <textarea value={voiceTestText} onChange={e => setVoiceTestText(e.target.value)} rows={2} placeholder={scenes[0]?.narration?.slice(0, 180) || 'Enter a short narration test, or leave empty to use your first scene.'} maxLength={400} className="mt-1 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-sm text-white" />
-              </label>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <label className="text-xs text-slate-300">Gemini model<select value={geminiVoiceModel} onChange={e => setGeminiVoiceModel(e.target.value)} className="mt-1 block w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-white">
-                  <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS (quality)</option>
-                  <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS (speed)</option>
-                </select></label>
-                <label className="text-xs text-slate-300">Voice<select value={geminiVoiceName} onChange={e => setGeminiVoiceName(e.target.value)} className="mt-1 block w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-white">
-                  {['Kore','Puck','Charon','Zephyr','Fenrir'].map(name => <option key={name} value={name}>{name}</option>)}
-                </select></label>
-              </div>
-              <label className="mt-3 block text-xs text-slate-300">Acting direction (not spoken aloud)
-                <input value={geminiVoiceStyle} maxLength={160} onChange={e => setGeminiVoiceStyle(e.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-sm text-white" />
-              </label>
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                <button onClick={() => void auditionGeminiVoice()} disabled={busy} className="rounded-lg border border-violet-400/40 px-4 py-2 text-sm font-semibold text-violet-200 disabled:opacity-40">Generate Gemini sample (API call)</button>
-                {geminiVoiceSampleUrl && <audio src={geminiVoiceSampleUrl} controls className="max-w-full" aria-label="Gemini expressive TTS sample" />}
-              </div>
-              <p className="mt-2 text-xs text-slate-500">Optional quick audition. The production Generate All Scenes Audio button above uses this same selected Gemini provider, model and voice. Never paste API keys here.</p>
-            </div>}
-            <div className="mt-5 grid gap-5 sm:grid-cols-2">
-              <div>
-                <label className="block text-sm font-semibold">Background music (MP3/WAV)
-                  <input disabled={busy} type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" className="mt-2 block w-full text-xs" onChange={e => { void addSounds(e.target.files, 'bgm'); e.currentTarget.value = ''; }} />
-                </label>
-                {bgmUrl && <div className="mt-2 flex items-center gap-2"><audio src={bgmUrl} controls className="h-9 w-full" /><button className="text-xs text-red-300" onClick={() => setBgmUrl('')}>Remove</button></div>}
-                <label className="mt-3 block text-xs text-slate-300">Music level: {Math.round(bgmVolume * 100)}%
-                  <input type="range" min="0" max="0.6" step="0.02" value={bgmVolume} onChange={e => setBgmVolume(Number(e.target.value))} className="mt-2 block w-full" />
-                </label>
-              </div>
-              <div>
-                <label className="block text-sm font-semibold">Sound-effect library (named files)
-                  <input disabled={busy} type="file" multiple accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" className="mt-2 block w-full text-xs" onChange={e => { void addSounds(e.target.files, 'sfx'); e.currentTarget.value = ''; }} />
-                </label>
-                <p className="mt-2 text-xs text-slate-400">{sfxLibrary.length} sound(s) · Example: an AI cue “whoosh” matches whoosh.mp3. Only licensed sounds you upload are used.</p>
-              </div>
-            </div>
-          </Section>
-
-          <Section number="3" title="Asset Generation" description="Copy a continuity-locked image/slide generation prompt, produce batches externally, then import your actual images or Gamma PDF pages.">
+              <button type="button" onClick={() => setActiveTab(2)} disabled={busy || !hydrated}
+                className="liquid-btn-primary mt-auto w-full px-5 py-3.5 text-sm">
+                Save & Continue to Assets →
+              </button>
+            </aside>
+          </section>
+          </div>}
+          {activeTab === 2 && <div role="tabpanel" id="studio-step-panel-2" aria-labelledby="studio-step-tab-2">
+          <Section number="2" title="Assets" description="Generate consistent visual batches externally, import image/PDF assets, and fill scene-specific variation slots.">
             <div className="mb-5 rounded-xl border border-indigo-400/20 bg-indigo-500/5 p-4">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
@@ -886,7 +845,18 @@ export default function StudioPage() {
             <p className="mt-3 text-xs text-slate-500">AI image generation still happens in ChatGPT/Gemini or Gamma; save the images/PDF and import them here. This app does not remotely control your ChatGPT account.</p>
           </Section>
 
-          <Section number="4" title="Direction Engine" description="Create software-compatible professional editorial JSON; inspect actual visuals, approve mapping and apply supported camera beats.">
+          </div>}
+          {activeTab === 3 && <div role="tabpanel" id="studio-step-panel-3" aria-labelledby="studio-step-tab-3">
+          <Section number="3" title="Direction" description="Inspect imported art, map every shot, and approve narration-aligned direction before generating audio.">
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-indigo-400/20 bg-indigo-500/[0.06] p-4">
+              <div>
+                <h3 className="text-sm font-semibold text-white">Optional fast storyboard</h3>
+                <p className="mt-1 text-xs text-slate-400">Creates rough scenes from your source script here—not while drafting in Step 1. Import a reviewed director plan for professional shot timing.</p>
+              </div>
+              <button disabled={!script.trim() || busy} onClick={createDraft}
+                className="liquid-btn-primary px-5 py-3 text-sm">Create automatic draft scenes</button>
+            </div>
+
             <div className="mb-4 rounded-xl border border-indigo-400/20 bg-indigo-500/5 p-4">
               <div className="flex flex-wrap items-center gap-3">
                 <CopyPromptButton value={proPrompt} label="Copy Pro Direction Prompt" disabled={!script.trim()} onError={setError} />
@@ -1035,7 +1005,115 @@ export default function StudioPage() {
             </div>
           </Section>
 
-          <Section number="5" title="Scene Assembly" description="AI-selected visuals, motion, captions, scene timings and sound cues. Edit only what you want to change.">
+          </div>}
+          {activeTab === 4 && <div role="tabpanel" id="studio-step-panel-4" aria-labelledby="studio-step-tab-4">
+          <Section number="4" title="Voiceover" description="Choose production speech, generate narrations sequentially and manage music before timeline assembly.">
+            <div className="mb-4 grid gap-3 rounded-xl border border-violet-400/25 bg-violet-500/5 p-4 lg:grid-cols-2">
+              <label className="text-sm font-semibold text-slate-200">Voice Engine
+                <select aria-label="Voice Engine Selector" value={voiceEngine}
+                  onChange={e => setVoiceEngine(e.target.value as VoiceEngine)}
+                  className="mt-2 block w-full rounded-xl border border-white/15 bg-[#252936] p-3 text-white">
+                  <option value="gemini">Gemini 3.8 Flash TTS (cloud expressive)</option>
+                  <option value="kokoro">Kokoro 82M (local CPU / free)</option>
+                  <option value="edge">Edge-TTS (online fallback)</option>
+                </select>
+              </label>
+              <div className="text-xs leading-relaxed text-slate-300">
+                {voiceEngine === 'gemini' ? 'Gemini: natural expressive cloud speech; consumes available API quota. Your key stays in .env.local.' :
+                  voiceEngine === 'kokoro' ? 'Kokoro: local open-source CPU synthesis after initial ONNX model download. First run may take several minutes; no GPU is required.' :
+                  'Edge: free online speech service, with measured per-word boundaries. It is NOT an offline engine.'}
+              </div>
+            </div>
+            {voiceEngine === 'kokoro' && <label className="mb-4 block text-sm text-slate-300">
+              Kokoro 82M Voice
+              <select aria-label="Kokoro Voice" value={kokoroVoice}
+                onChange={e => setKokoroVoice(e.target.value as KokoroVoice)}
+                className="mt-2 block w-full rounded-xl border border-white/15 bg-[#252936] p-3 text-white">
+                <option value="af_heart">af_heart · Conversational female</option>
+                <option value="am_adam">am_adam · Grounded male</option>
+                <option value="am_michael">am_michael · Documentary male</option>
+                <option value="bf_emma">bf_emma · British female</option>
+              </select>
+            </label>}
+            {voiceEngine === 'gemini' && <div className="mb-4 grid gap-3 sm:grid-cols-2">
+              <label className="text-sm text-slate-300">Gemini TTS model
+                <select value={geminiVoiceModel} onChange={e => setGeminiVoiceModel(e.target.value)}
+                  className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white">
+                  <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS</option>
+                  <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS</option>
+                </select>
+              </label>
+              <label className="text-sm text-slate-300">Gemini actor
+                <select value={geminiVoiceName} onChange={e => setGeminiVoiceName(e.target.value)}
+                  className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white">
+                  {['Kore','Puck','Charon','Zephyr','Fenrir'].map(name => <option value={name} key={name}>{name}</option>)}
+                </select>
+              </label>
+              <label className="sm:col-span-2 text-sm text-slate-300">Expressive delivery · tone, pace and style (not spoken)
+                <textarea aria-label="Expressive voice delivery" value={geminiVoiceStyle} maxLength={400}
+                  onChange={e => setGeminiVoiceStyle(e.target.value)} rows={2}
+                  placeholder="Warm, intimate narration; measured pauses, natural pace, quiet emphasis; never announcer-like."
+                  className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white" />
+              </label>
+            </div>}
+
+            <div className="flex flex-wrap items-end gap-3">
+              {voiceEngine === 'edge' && <label className="flex-1 text-sm text-slate-300">Edge narrator voice
+                <select value={voice} onChange={e => setVoice(e.target.value)} className="mt-2 block w-full rounded-xl border border-white/15 bg-[#222633] p-3 text-white">
+                  {VOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>}
+              {voiceEngine === 'edge' && <button onClick={() => void testVoice()} disabled={busy} className="rounded-xl border border-indigo-400/50 px-5 py-3 font-semibold text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-40">Test Edge voice</button>}
+              <button onClick={() => void generateVoices()} disabled={!scenes.length || busy} className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold hover:bg-indigo-500 disabled:opacity-40">Generate All Scenes Audio</button>
+            </div>
+            {voiceSampleUrl && <audio controls src={voiceSampleUrl} className="mt-3 w-full max-w-md" aria-label="Test voice sample" />}
+            <p className="mt-2 text-xs text-slate-500">Audio generation runs sequentially to respect memory and provider limits. Gemini/Kokoro word highlighting uses estimated timings; Edge supplies measured WordBoundary events. The old generated audio files are retained for safe rollback and cleaned by the existing upload retention policy.</p>
+            {voiceEngine === 'gemini' && <div className="mt-5 rounded-xl border border-violet-400/20 bg-violet-500/5 p-4">
+              <p className="font-semibold text-violet-200">Expressive TTS audition · experimental (short sample only)</p>
+              <p className="mt-1 text-xs text-slate-400">Gemini 3.8 uses the same script but follows voice-direction metadata. Each new click calls Google&apos;s API using your key; listen and compare before deciding whether to use it for full videos.</p>
+              <label className="mt-3 block text-xs text-slate-300">Audition words (identical input for Edge and Gemini)
+                <textarea value={voiceTestText} onChange={e => setVoiceTestText(e.target.value)} rows={2} placeholder={scenes[0]?.narration?.slice(0, 180) || 'Enter a short narration test, or leave empty to use your first scene.'} maxLength={400} className="mt-1 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-sm text-white" />
+              </label>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="text-xs text-slate-300">Gemini model<select value={geminiVoiceModel} onChange={e => setGeminiVoiceModel(e.target.value)} className="mt-1 block w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-white">
+                  <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS (quality)</option>
+                  <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS (speed)</option>
+                </select></label>
+                <label className="text-xs text-slate-300">Voice<select value={geminiVoiceName} onChange={e => setGeminiVoiceName(e.target.value)} className="mt-1 block w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-white">
+                  {['Kore','Puck','Charon','Zephyr','Fenrir'].map(name => <option key={name} value={name}>{name}</option>)}
+                </select></label>
+              </div>
+              <label className="mt-3 block text-xs text-slate-300">Acting direction (not spoken aloud)
+                <input value={geminiVoiceStyle} maxLength={160} onChange={e => setGeminiVoiceStyle(e.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-[#252936] p-2 text-sm text-white" />
+              </label>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <button onClick={() => void auditionGeminiVoice()} disabled={busy} className="rounded-lg border border-violet-400/40 px-4 py-2 text-sm font-semibold text-violet-200 disabled:opacity-40">Generate Gemini sample (API call)</button>
+                {geminiVoiceSampleUrl && <audio src={geminiVoiceSampleUrl} controls className="max-w-full" aria-label="Gemini expressive TTS sample" />}
+              </div>
+              <p className="mt-2 text-xs text-slate-500">Optional quick audition. The production Generate All Scenes Audio button above uses this same selected Gemini provider, model and voice. Never paste API keys here.</p>
+            </div>}
+            <div className="mt-5 grid gap-5 sm:grid-cols-2">
+              <div>
+                <label className="block text-sm font-semibold">Background music (MP3/WAV)
+                  <input disabled={busy} type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" className="mt-2 block w-full text-xs" onChange={e => { void addSounds(e.target.files, 'bgm'); e.currentTarget.value = ''; }} />
+                </label>
+                {bgmUrl && <div className="mt-2 flex items-center gap-2"><audio src={bgmUrl} controls className="h-9 w-full" /><button className="text-xs text-red-300" onClick={() => setBgmUrl('')}>Remove</button></div>}
+                <label className="mt-3 block text-xs text-slate-300">Music level: {Math.round(bgmVolume * 100)}%
+                  <input type="range" min="0" max="0.6" step="0.02" value={bgmVolume} onChange={e => setBgmVolume(Number(e.target.value))} className="mt-2 block w-full" />
+                </label>
+              </div>
+              <div>
+                <label className="block text-sm font-semibold">Sound-effect library (named files)
+                  <input disabled={busy} type="file" multiple accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" className="mt-2 block w-full text-xs" onChange={e => { void addSounds(e.target.files, 'sfx'); e.currentTarget.value = ''; }} />
+                </label>
+                <p className="mt-2 text-xs text-slate-400">{sfxLibrary.length} sound(s) · Example: an AI cue “whoosh” matches whoosh.mp3. Only licensed sounds you upload are used.</p>
+              </div>
+            </div>
+          </Section>
+
+          </div>}
+          {activeTab === 5 && <div role="tabpanel" id="studio-step-panel-5" aria-labelledby="studio-step-tab-5">
+          <Section number="5" title="Timeline & Subtitles" description="Assemble scenes, adjust media, review audio and apply consistent channel caption presets.">
             <div className="mb-5 rounded-xl border border-violet-400/20 bg-violet-500/5 p-4" aria-label="Channel subtitle styles">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -1153,7 +1231,9 @@ export default function StudioPage() {
               </div>}
           </Section>
 
-          <Section number="6" title="Final Review & Export" description="The live preview uses the same Remotion composition as the MP4 renderer. Nothing is exported automatically.">
+          </div>}
+          {activeTab === 6 && <div role="tabpanel" id="studio-step-panel-6" aria-labelledby="studio-step-tab-6">
+          <Section number="6" title="Preview & Export" description="Watch the actual Remotion composition, check completion and export an approved MP4.">
 
             {clips.length ? <>
               <div className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-white/20 bg-black">
@@ -1202,7 +1282,7 @@ export default function StudioPage() {
                   className="rounded-xl bg-green-600 px-6 py-3 font-semibold hover:bg-green-500 disabled:cursor-not-allowed disabled:opacity-35">
                   {busy ? 'Rendering…' : 'Export approved ' + exportResolution + ' MP4'}
                 </button>
-                <button disabled={busy} onClick={prepareEditor} className="rounded-xl border border-white/20 px-5 py-3 hover:bg-white/10">Advanced editor (optional)</button>
+
               </div>
               {lastExport && <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3" role="status">
                 <p className="mb-2 text-sm text-emerald-200">MP4 render complete.</p>
@@ -1211,11 +1291,19 @@ export default function StudioPage() {
                   Download {lastExport.filename}
                 </a>
               </div>}
-              {(unmatched > 0 || unvoiced > 0) && <p className="mt-3 text-xs text-amber-300">To export, first provide a visual and a narration track for every scene. The optional editor remains available for troubleshooting.</p>}
+              {(unmatched > 0 || unvoiced > 0) && <p className="mt-3 text-xs text-amber-300">To export, first provide a visual and a narration track for every scene. Return to the Timeline or Voiceover tab to finish missing scenes.</p>}
             </> : <p className="text-slate-400">Create your scene plan to unlock video preview and export.</p>}
-          </Section>
+          </Section>          </div>}
         </div>
-        <p className="mt-8 text-center text-xs text-slate-500">Local-first production · ChatGPT/Gemini via copied prompts · Remotion engine · Original Abekyo MIT license retained</p>
+        {activeTab > 1 && activeTab < 6 && <div className="mt-6 flex justify-end">
+          <button type="button" disabled={busy} onClick={() => setActiveTab((activeTab+1) as StudioTab)}
+            className="liquid-btn-primary px-6 py-3 text-sm">
+            Continue to {STUDIO_STEPS[activeTab].title} →
+          </button>
+        </div>}
+        <p className="mt-10 text-center text-xs text-slate-500">
+          Local-first Studio · AI-assisted direction · Remotion export · Original upstream MIT attribution preserved
+        </p>
       </div>
     </main>
   );
