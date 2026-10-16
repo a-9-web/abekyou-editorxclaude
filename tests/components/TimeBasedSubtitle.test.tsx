@@ -82,7 +82,7 @@ describe('Remotion active-word karaoke rendering', () => {
     documentary.rerender(<TimeBasedSubtitle subtitles={[{...aligned,channelPreset:'impact'}]} totalDuration={2}/>);
     expect((documentary.container.querySelector('p') as HTMLElement).style.textTransform).toBe('uppercase');
     const active = documentary.container.querySelector('[data-visible-word]') as HTMLElement;
-    expect(active.style.color).toBe('rgb(255, 233, 91)');
+    expect(active.style.color).toBe('rgb(34, 197, 94)'); // user-selected neon accent, not hardcoded yellow
   });
 
   it('uses normal text when timestamps are missing, preserving legacy captions', () => {
