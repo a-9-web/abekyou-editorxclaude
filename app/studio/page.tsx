@@ -82,6 +82,7 @@ export default function StudioPage() {
   const [projectSlug,setProjectSlug] = useState('');
   const [projectChoices,setProjectChoices] = useState<Array<{slug:string;title:string}>>([]);
   const saveQueueRef = useRef<ReturnType<typeof createProjectSaveQueue> | null>(null);
+  const skipInitialSaveRef=useRef(true);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestProjectStateRef = useRef<Record<string,unknown>>({});
   const [saveState,setSaveState] = useState<'loading'|'saved'|'saving'|'error'>('loading');
@@ -207,6 +208,9 @@ export default function StudioPage() {
   },[hydrated,projectSlug]);
   useEffect(()=>{
     if(!hydrated||!projectSlug)return;
+    // Loading a project is not an edit: don't increment its revision merely
+    // by opening a browser tab, or simultaneous readers would conflict.
+    if(skipInitialSaveRef.current){skipInitialSaveRef.current=false;return;}
     if(saveTimerRef.current)clearTimeout(saveTimerRef.current);
     saveTimerRef.current=setTimeout(()=>{void flushProject().catch(()=>{});},650);
     return()=>{if(saveTimerRef.current)clearTimeout(saveTimerRef.current);};
@@ -743,6 +747,12 @@ export default function StudioPage() {
             {assets.length} visuals · {scenes.length} scenes · {wordCount} words
           </span>
         </div>
+        {projectSlug && <div aria-live="polite" role="status" className="mb-3 text-right text-xs text-slate-400">
+          {saveState === 'saved' ? '✓ Saved to project folder' :
+            saveState === 'saving' ? 'Saving project to disk…' :
+            saveState === 'error' ? 'Project not saved · resolve the error below or reload' :
+            'Loading project from disk…'}
+        </div>}
         {error && <div role="alert" className="mb-5 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
           {error}<button onClick={() => setError('')} className="ml-4 underline">Dismiss</button>
         </div>}
