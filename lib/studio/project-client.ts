@@ -16,6 +16,13 @@ export async function adoptProjectMedia(
 export async function uploadProjectMedia(
   slug:string, file:File, kind:'assets'|'audio',
 ):Promise<ImportedProjectMedia>{
-  const uploaded=await uploadFile(file);
-  return adoptProjectMedia(slug,uploaded.url,kind);
+  // Images/audio are written directly to the owning project, avoiding
+  // leftover staging copies under the flat public/uploads/ directories.
+  const uploaded=await uploadFile(file,'Upload failed',{projectSlug:slug});
+  // Retain the server's MIME classification check for the requested group.
+  if ((kind==='audio' && uploaded.type!=='audio') ||
+      (kind==='assets' && !['image','video'].includes(uploaded.type??''))) {
+    throw new Error('The uploaded file type does not match the requested project media folder.');
+  }
+  return { url:uploaded.url, filename:uploaded.filename??file.name, type:kind };
 }
