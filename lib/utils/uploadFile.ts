@@ -37,10 +37,11 @@ export class UploadError extends Error {
 export async function uploadFile(
   file: File,
   fallbackMessage = 'Upload failed',
-  init?: { signal?: AbortSignal },
+  init?: { signal?: AbortSignal; projectSlug?: string },
 ): Promise<UploadResult> {
   const formData = new FormData();
   formData.append('file', file);
+  if (init?.projectSlug) formData.append('projectSlug', init.projectSlug);
 
   const response = await fetch('/api/upload', {
     method: 'POST',
