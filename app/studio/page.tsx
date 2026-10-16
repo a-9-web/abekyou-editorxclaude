@@ -10,6 +10,8 @@ import { useAppStore } from '@/lib/store';
 import type { Subtitle } from '@/src/types';
 import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
 import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
+import { applyNarrationResult, voiceRouteForEngine, KOKORO_VOICES,
+  type VoiceEngine, type KokoroVoice, type NarrationResponse } from '@/lib/studio/production-voice';
 import { PendingAssetDropZone } from '@/components/studio/PendingAssetDropZone';
 import { attachPendingAssets, reconcilePendingAssetIndices, resolvePendingAsset,
   parseDirectionReviewerInput, parseGeneratedDirection, EMPTY_DIRECTION_WARNING,
@@ -90,6 +92,8 @@ export default function StudioPage() {
   const [bgmVolume, setBgmVolume] = useState(0.22);
   const [subtitleAccentColor, setSubtitleAccentColor] = useState('#a5b4fc');
   const [voice, setVoice] = useState('en-US-GuyNeural');
+  const [voiceEngine, setVoiceEngine] = useState<VoiceEngine>('gemini');
+  const [kokoroVoice, setKokoroVoice] = useState<KokoroVoice>('af_heart');
   const [voiceSampleUrl, setVoiceSampleUrl] = useState('');
   const [geminiVoiceSampleUrl, setGeminiVoiceSampleUrl] = useState('');
   const [geminiVoiceModel, setGeminiVoiceModel] = useState('gemini-3.8-flash-tts');
@@ -113,6 +117,12 @@ export default function StudioPage() {
       if (!saved) return;
       const data = JSON.parse(saved) as Record<string, unknown>;
       if (typeof data.title === 'string') setTitle(data.title);
+      if (['gemini', 'kokoro', 'edge'].includes(String(data.voiceEngine))) setVoiceEngine(data.voiceEngine as VoiceEngine);
+      if (typeof data.voice === 'string' && VOICES.some(([id]) => id === data.voice)) setVoice(data.voice);
+      if (KOKORO_VOICES.includes(data.kokoroVoice as KokoroVoice)) setKokoroVoice(data.kokoroVoice as KokoroVoice);
+      if (typeof data.geminiVoiceModel === 'string' && ['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts'].includes(data.geminiVoiceModel)) setGeminiVoiceModel(data.geminiVoiceModel);
+      if (typeof data.geminiVoiceName === 'string' && ['Kore','Puck','Charon','Zephyr','Fenrir'].includes(data.geminiVoiceName)) setGeminiVoiceName(data.geminiVoiceName);
+      if (typeof data.geminiVoiceStyle === 'string') setGeminiVoiceStyle(data.geminiVoiceStyle.slice(0,400));
       if (typeof data.visualStyle === 'string') setVisualStyle(normalizeVisualStyle(data.visualStyle));
       if (data.batchSize !== undefined) {
         const savedBatch = normalizeBatchSize(data.batchSize);
@@ -137,9 +147,13 @@ export default function StudioPage() {
     // Never overwrite a saved project with React's initial empty state before hydration.
     // This matters especially in Next.js development Strict Mode.
     if (!hydrated) return;
-    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleAccentColor, subtitleOverrides })); }
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume,
+      voice, voiceEngine, kokoroVoice, geminiVoiceModel, geminiVoiceName, geminiVoiceStyle,
+      subtitleAccentColor, subtitleOverrides })); }
     catch { /* quota/private browsing: the in-memory project still works */ }
-  }, [hydrated, title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume, subtitleAccentColor, subtitleOverrides]);
+  }, [hydrated, title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume,
+    voice, voiceEngine, kokoroVoice, geminiVoiceModel, geminiVoiceName, geminiVoiceStyle,
+    subtitleAccentColor, subtitleOverrides]);
 
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
     if ('duration' in change || 'narration' in change || 'audioUrl' in change) setSubtitleOverrides(null);
