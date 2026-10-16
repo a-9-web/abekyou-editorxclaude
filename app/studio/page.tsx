@@ -1035,6 +1035,57 @@ export default function StudioPage() {
           </Section>
 
           <Section number="5" title="Scene Assembly" description="AI-selected visuals, motion, captions, scene timings and sound cues. Edit only what you want to change.">
+            <div className="mb-5 rounded-xl border border-violet-400/20 bg-violet-500/5 p-4" aria-label="Channel subtitle styles">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="font-semibold text-white">Channel Caption Presets</h3>
+                  <p className="mt-1 text-xs text-slate-400">Use one consistent caption style for the preview and final MP4. Word-width reservation prevents karaoke jitter.</p>
+                </div>
+                <button onClick={() => {
+                  try {
+                    window.localStorage.setItem(CHANNEL_SUBTITLE_DEFAULT_KEY, JSON.stringify(subtitleSettings));
+                    setStatus('Saved the current caption style as your channel default for new projects.');
+                  } catch { setError('Could not save the channel default to localStorage. Check browser privacy/storage settings.'); }
+                }} className="rounded-lg border border-violet-400/40 px-4 py-2 text-sm font-medium text-violet-100">
+                  Save as Channel Default
+                </button>
+              </div>
+              <label className="mt-4 block text-sm text-slate-300" htmlFor="studio-caption-preset">Subtitle Style
+                <select id="studio-caption-preset" aria-label="Subtitle Style Selector" value={subtitleSettings.preset}
+                  onChange={e => { setSubtitleSettings(previous => normalizeChannelSubtitles({...previous, preset: e.target.value})); setApproved(false); setLastExport(null); }}
+                  className="mt-2 block w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white">
+                  {CHANNEL_SUBTITLE_PRESETS.map(preset => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
+                </select>
+              </label>
+              <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <label className="flex items-center justify-between gap-3 text-xs text-slate-300">Active Word Color
+                  <input aria-label="Active Word Color" type="color" value={subtitleSettings.accentColor}
+                    onChange={e => { setSubtitleSettings(s => ({...s, accentColor: e.target.value})); setApproved(false); setLastExport(null); }}
+                    className="h-9 w-12 cursor-pointer rounded border border-white/15 bg-transparent"/>
+                </label>
+                <label className="flex items-center justify-between gap-3 text-xs text-slate-300">Base Text Color
+                  <input aria-label="Base Text Color" type="color" value={subtitleSettings.baseColor}
+                    onChange={e => { setSubtitleSettings(s => ({...s, baseColor: e.target.value})); setApproved(false); setLastExport(null); }}
+                    className="h-9 w-12 cursor-pointer rounded border border-white/15 bg-transparent"/>
+                </label>
+                <label className="text-xs text-slate-300">Font Size: {subtitleSettings.fontSize.toFixed(1)}% of video height
+                  <input aria-label="Subtitle Font Size" type="range" min="1.5" max="12" step="0.1"
+                    value={subtitleSettings.fontSize}
+                    onChange={e => { setSubtitleSettings(s => ({...s, fontSize: Number(e.target.value)})); setApproved(false); setLastExport(null); }}
+                    className="mt-2 block w-full cursor-pointer" />
+                </label>
+                <label className="text-xs text-slate-300">Background/Box Opacity: {Math.round(subtitleSettings.boxOpacity*100)}%
+                  <input aria-label="Subtitle Box Opacity" type="range" min="0" max="1" step="0.05"
+                    value={subtitleSettings.boxOpacity}
+                    onChange={e => { setSubtitleSettings(s => ({...s, boxOpacity: Number(e.target.value)})); setApproved(false); setLastExport(null); }}
+                    className="mt-2 block w-full cursor-pointer" />
+                </label>
+              </div>
+              <p className="mt-3 text-xs text-slate-400">
+                For Gemini and Kokoro, active-word timing remains estimated until a forced-alignment engine is added.
+                Existing hand-edited subtitle text/timestamps are preserved.
+              </p>
+            </div>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm">
               <span>{scenes.length} scenes · {seconds.toFixed(1)} seconds · {unmatched} missing visuals · {unvoiced} missing voices{missingSfx > 0 ? ' · ' + missingSfx + ' unmatched SFX cues' : ''}</span>
               <button onClick={() => setShowSceneDetails(v => !v)} className="rounded-lg border border-white/15 px-4 py-2 hover:bg-white/10">{showSceneDetails ? 'Compact view' : 'Edit scenes'}</button>
@@ -1098,10 +1149,7 @@ export default function StudioPage() {
           </Section>
 
           <Section number="6" title="Final Review & Export" description="The live preview uses the same Remotion composition as the MP4 renderer. Nothing is exported automatically.">
-            <label className="mb-4 flex items-center gap-3 text-sm text-slate-300">Active spoken-word color
-              <input type="color" value={subtitleAccentColor} onChange={e => setSubtitleAccentColor(e.target.value)} aria-label="Subtitle accent color" className="h-9 w-12 cursor-pointer rounded border border-white/20 bg-transparent" />
-              <span className="text-xs text-slate-400">Visible with Edge-TTS word-aligned captions</span>
-            </label>
+
             {clips.length ? <>
               <div className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-white/20 bg-black">
                 <Player component={ProductVideo} inputProps={{
@@ -1109,6 +1157,24 @@ export default function StudioPage() {
                   audioEnabled: true, subtitles, bgmUrl: bgmUrl || null, bgmVolume,
                 }} durationInFrames={frames} fps={30} compositionWidth={1280} compositionHeight={720} controls
                   style={{ width: '100%', aspectRatio: '16 / 9' }} />
+              </div>
+              <div className="mt-5 rounded-xl border border-white/15 bg-black/20 p-4" aria-label="Approval Checklist Card">
+                <h3 className="mb-3 font-semibold text-white">Final Approval Checklist</h3>
+                <div className="grid gap-3 sm:grid-cols-2 text-sm">
+                  <p><span className="text-slate-400">Total duration:</span> <strong>{approvalChecklist.durationLabel}</strong></p>
+                  <p><span className="text-slate-400">Scenes:</span> <strong>{approvalChecklist.totalScenes}</strong></p>
+                  <p><span className="text-slate-400">Visual coverage:</span> <strong>{approvalChecklist.matchedScenes} / {approvalChecklist.totalScenes} scenes matched</strong></p>
+                  <p><span className="text-slate-400">Audio:</span> <strong>{approvalChecklist.missingVoices === 0 ? 'All scenes have voiceover' : approvalChecklist.missingVoices + ' scene(s) missing voiceover'}</strong></p>
+                  <p><span className="text-slate-400">Imported assets:</span> <strong>{approvalChecklist.totalAssets}</strong></p>
+                  <p><span className="text-slate-400">Variation slots:</span> <strong>{approvalChecklist.readyVariationSlots} ready · {approvalChecklist.missingVariationSlots} pending</strong></p>
+                </div>
+                {approvalChecklist.missingVariationSlots > 0 &&
+                  <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                    {approvalChecklist.missingVariationSlots} recommended variation/overlay asset slot(s) remain empty.
+                    These are editorial warnings, not missing base scenes; approve knowingly before export.
+                  </p>}
+                {!approvalChecklist.canExport &&
+                  <p role="alert" className="mt-3 text-xs text-amber-200">Export requires a matched visual and recorded narration for every scene.</p>}
               </div>
               <div className="mt-5 flex flex-wrap gap-3 text-sm">
                 <span className={'rounded-lg px-3 py-2 ' + (unmatched ? 'bg-amber-500/10 text-amber-200' : 'bg-green-500/10 text-green-300')}>{unmatched ? unmatched + ' scene(s) need visuals' : '✓ All visuals matched'}</span>
@@ -1120,9 +1186,26 @@ export default function StudioPage() {
                 <span>I have reviewed the visuals, script, narration, music and sound levels. I approve this video for export.</span>
               </label>
               <div className="mt-4 flex flex-wrap gap-3">
-                <button disabled={busy || !approved || !!unmatched || !!unvoiced} onClick={() => void exportVideo()} className="rounded-xl bg-green-600 px-6 py-3 font-semibold hover:bg-green-500 disabled:cursor-not-allowed disabled:opacity-35">Export approved 1080p MP4</button>
+                <label className="text-sm text-slate-200">Resolution
+                  <select aria-label="Export Resolution" value={exportResolution}
+                    onChange={e => { setExportResolution(e.target.value as VideoResolution); setApproved(false); setLastExport(null); }}
+                    className="ml-2 rounded-lg border border-white/20 bg-[#252936] px-3 py-2.5 text-white">
+                    <option value="1080p">1080p Full HD</option><option value="720p">720p HD</option>
+                  </select>
+                </label>
+                <button disabled={busy || !approved || !approvalChecklist.canExport} onClick={() => void exportVideo()}
+                  className="rounded-xl bg-green-600 px-6 py-3 font-semibold hover:bg-green-500 disabled:cursor-not-allowed disabled:opacity-35">
+                  {busy ? 'Rendering…' : 'Export approved ' + exportResolution + ' MP4'}
+                </button>
                 <button disabled={busy} onClick={prepareEditor} className="rounded-xl border border-white/20 px-5 py-3 hover:bg-white/10">Advanced editor (optional)</button>
               </div>
+              {lastExport && <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3" role="status">
+                <p className="mb-2 text-sm text-emerald-200">MP4 render complete.</p>
+                <a href={lastExport.url} download={lastExport.filename}
+                  className="inline-flex rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:brightness-110">
+                  Download {lastExport.filename}
+                </a>
+              </div>}
               {(unmatched > 0 || unvoiced > 0) && <p className="mt-3 text-xs text-amber-300">To export, first provide a visual and a narration track for every scene. The optional editor remains available for troubleshooting.</p>}
             </> : <p className="text-slate-400">Create your scene plan to unlock video preview and export.</p>}
           </Section>
