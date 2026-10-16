@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Player } from '@remotion/player';
 import { ProductVideo } from '@/src/ProductVideo';
 import { computeTotalFrames } from '@/src/timeline';
@@ -10,7 +10,8 @@ import { CHANNEL_SUBTITLE_PRESETS, DEFAULT_CHANNEL_SUBTITLES,
   normalizeChannelSubtitles, applyChannelSubtitleSettings, readChannelSubtitleDefault,
   saveChannelSubtitleDefault, type ChannelSubtitleSettings } from '@/lib/subtitlePresets';
 import { calculateStudioApproval } from '@/lib/studio/approval-checklist';
-import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
+import { createProjectSaveQueue } from '@/lib/studio/project-persistence';
+import { adoptProjectMedia, uploadProjectMedia } from '@/lib/studio/project-client';
 import { StudioPipelineNav } from '@/components/studio/StudioPipelineNav';
 import { STUDIO_STEPS, normalizeStudioTab, studioStepCompletion, studioSpeakingTime, studioWordCount,
   type StudioTab } from '@/lib/studio/navigation';
@@ -27,7 +28,7 @@ import { applyVisualSuggestions, type AppliedVisualPlan, type VisualSuggestion }
 import { applyVisualCues, type VisionDirection } from '@/lib/studio/direction';
 import { makeContactSheets } from '@/lib/studio/contact-sheet';
 import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
-import { uploadFile } from '@/lib/utils/uploadFile';
+
 import {
   draftFromScript, durationForNarrationFile, parseDirectorPlan,
   sceneToClips, scenesToSubtitles, splitStudioScenesForEdgeTts, splitNarrationForEdgeTts,
@@ -44,7 +45,7 @@ const VOICES = [
 ];
 const MOTIONS: SceneEffect[] = ['kenBurns', 'zoom', 'pan', 'zoomOut', 'pulse', 'none'];
 const TRANSITIONS: SceneTransition[] = ['none', 'fade', 'crossfade', 'slideLeft', 'slideRight', 'zoomIn', 'zoomOut'];
-const STORAGE_KEY = STUDIO_STORAGE_KEY;
+
 
 function mediaDuration(url: string): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -77,6 +78,11 @@ function Section({ number, title, description, children }: { number: string; tit
 
 export default function StudioPage() {
   const [title, setTitle] = useState('My YouTube Story');
+  const [projectSlug,setProjectSlug] = useState('');
+  const saveQueueRef = useRef<ReturnType<typeof createProjectSaveQueue> | null>(null);
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestProjectStateRef = useRef<Record<string,unknown>>({});
+  const [saveState,setSaveState] = useState<'loading'|'saved'|'saving'|'error'>('loading');
   const [activeTab, setActiveTab] = useState<StudioTab>(1);
   const [visualStyle, setVisualStyle] = useState('stickman');
   const [customStyle, setCustomStyle] = useState('');
@@ -117,56 +123,95 @@ export default function StudioPage() {
   const [approved, setApproved] = useState(false);
   const [showSceneDetails, setShowSceneDetails] = useState(false);
 
-  // Store the storyboard, not any file contents; uploaded files live on localhost.
-  useEffect(() => {
+  // Disk project is the sole source of truth; the old singleton localStorage
+  // draft can only be imported from the project hub with explicit confirmation.
+  useEffect(()=>{
+    let cancelled=false;
+    const initialize=async()=>{
+      const slug=new URLSearchParams(window.location.search).get('project');
+      if(!slug){window.location.replace('/');return;}
+      try {
+        const res=await fetch('/api/studio/projects/'+encodeURIComponent(slug),{cache:'no-store'});
+        const body=await res.json().catch(()=>({}));
+        if(!res.ok || !body.project) throw new Error(body.error||'Project not found.');
+        if(cancelled)return;
+        const data=body.project as Record<string,unknown>;
+        saveQueueRef.current=createProjectSaveQueue(slug,Number(data.revision));
+        setProjectSlug(slug);
+        const channelDefault=readChannelSubtitleDefault(window.localStorage);
+        if(channelDefault)setSubtitleSettings(channelDefault);
+        if(typeof data.title==='string')setTitle(data.title);
+        setActiveTab(normalizeStudioTab(data.activeTab));
+        if(['gemini','kokoro','edge'].includes(String(data.voiceEngine)))setVoiceEngine(data.voiceEngine as VoiceEngine);
+        if(typeof data.voice==='string' && VOICES.some(([id])=>id===data.voice))setVoice(data.voice);
+        if(KOKORO_VOICES.includes(data.kokoroVoice as KokoroVoice))setKokoroVoice(data.kokoroVoice as KokoroVoice);
+        if(typeof data.geminiVoiceModel==='string' && ['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts'].includes(data.geminiVoiceModel))setGeminiVoiceModel(data.geminiVoiceModel);
+        if(typeof data.geminiVoiceName==='string' && ['Kore','Puck','Charon','Zephyr','Fenrir'].includes(data.geminiVoiceName))setGeminiVoiceName(data.geminiVoiceName);
+        if(typeof data.geminiVoiceStyle==='string')setGeminiVoiceStyle(data.geminiVoiceStyle.slice(0,400));
+        if(typeof data.visualStyle==='string')setVisualStyle(normalizeVisualStyle(data.visualStyle));
+        if(data.batchSize!==undefined){
+          const value=normalizeBatchSize(data.batchSize);
+          setBatchSize(value);if(value!=='all')setCustomBatchInput(String(value));
+        }
+        if(typeof data.customStyle==='string')setCustomStyle(data.customStyle);
+        if(typeof data.script==='string')setScript(data.script);
+        if(Array.isArray(data.scenes))setScenes(data.scenes as StudioScene[]);
+        if(Array.isArray(data.assets))setAssets(data.assets as StudioAsset[]);
+        if(Array.isArray(data.subtitleOverrides))setSubtitleOverrides(data.subtitleOverrides as Subtitle[]);
+        if(Array.isArray(data.sfxLibrary))setSfxLibrary(data.sfxLibrary as StudioAsset[]);
+        if(typeof data.bgmUrl==='string')setBgmUrl(data.bgmUrl);
+        if(data.subtitleSettings)setSubtitleSettings(normalizeChannelSubtitles(data.subtitleSettings));
+        if(data.exportResolution==='720p'||data.exportResolution==='1080p')setExportResolution(data.exportResolution);
+        if(typeof data.bgmVolume==='number'&&Number.isFinite(data.bgmVolume))setBgmVolume(Math.max(0,Math.min(1,data.bgmVolume)));
+        if(typeof data.directorJson==='string')setDirectorJson(data.directorJson);
+        setHydrated(true);setSaveState('saved');
+      }catch(err){if(!cancelled){setError(err instanceof Error?err.message:String(err));setSaveState('error');}}
+    };
+    void initialize();
+    return()=>{cancelled=true;};
+  },[]);
+
+  // Debounced, revision-safe disk autosave, serialized in original edit order.
+  // In-progress writes cannot be overtaken by a later React render.
+  const projectSnapshot=useMemo<Record<string,unknown>>(()=>({
+    title,activeTab,visualStyle,customStyle,batchSize,script,scenes,assets,
+    sfxLibrary,bgmUrl,bgmVolume,voice,voiceEngine,kokoroVoice,
+    geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
+    subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,
+    directorJson,assetPrompt:undefined,proPrompt:undefined,
+  }),[title,activeTab,visualStyle,customStyle,batchSize,script,scenes,assets,
+    sfxLibrary,bgmUrl,bgmVolume,voice,voiceEngine,kokoroVoice,
+    geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
+    subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,directorJson]);
+  // Prompt sidecars are set below, after memoized prompt generation.
+  latestProjectStateRef.current=projectSnapshot;
+  const flushProject=useCallback(async()=>{
+    if(!hydrated||!projectSlug||!saveQueueRef.current)return;
+    if(saveTimerRef.current){clearTimeout(saveTimerRef.current);saveTimerRef.current=null;}
+    setSaveState('saving');
     try {
-      // Load global channel defaults first, then override with project-specific settings.
-      const globalDefault = readChannelSubtitleDefault(window.localStorage);
-      if (globalDefault) setSubtitleSettings(globalDefault);
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (!saved) return;
-      const data = JSON.parse(saved) as Record<string, unknown>;
-      if (typeof data.title === 'string') setTitle(data.title);
-      if (data.activeTab !== undefined) setActiveTab(normalizeStudioTab(data.activeTab));
-      if (['gemini', 'kokoro', 'edge'].includes(String(data.voiceEngine))) setVoiceEngine(data.voiceEngine as VoiceEngine);
-      if (typeof data.voice === 'string' && VOICES.some(([id]) => id === data.voice)) setVoice(data.voice);
-      if (KOKORO_VOICES.includes(data.kokoroVoice as KokoroVoice)) setKokoroVoice(data.kokoroVoice as KokoroVoice);
-      if (typeof data.geminiVoiceModel === 'string' && ['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts'].includes(data.geminiVoiceModel)) setGeminiVoiceModel(data.geminiVoiceModel);
-      if (typeof data.geminiVoiceName === 'string' && ['Kore','Puck','Charon','Zephyr','Fenrir'].includes(data.geminiVoiceName)) setGeminiVoiceName(data.geminiVoiceName);
-      if (typeof data.geminiVoiceStyle === 'string') setGeminiVoiceStyle(data.geminiVoiceStyle.slice(0,400));
-      if (typeof data.visualStyle === 'string') setVisualStyle(normalizeVisualStyle(data.visualStyle));
-      if (data.batchSize !== undefined) {
-        const savedBatch = normalizeBatchSize(data.batchSize);
-        setBatchSize(savedBatch);
-        if (savedBatch !== 'all') setCustomBatchInput(String(savedBatch));
-      }
-      if (typeof data.customStyle === 'string') setCustomStyle(data.customStyle);
-      if (typeof data.script === 'string') setScript(data.script);
-      if (Array.isArray(data.scenes)) setScenes(data.scenes as StudioScene[]);
-      if (Array.isArray(data.assets)) setAssets(data.assets as StudioAsset[]);
-      if (Array.isArray(data.subtitleOverrides)) setSubtitleOverrides(data.subtitleOverrides as Subtitle[]);
-      if (Array.isArray(data.sfxLibrary)) setSfxLibrary(data.sfxLibrary as StudioAsset[]);
-      if (typeof data.bgmUrl === 'string') setBgmUrl(data.bgmUrl);
-      if (data.subtitleSettings) setSubtitleSettings(normalizeChannelSubtitles(data.subtitleSettings));
-      else if (typeof data.subtitleAccentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(data.subtitleAccentColor))
-        setSubtitleSettings(previous => ({...previous, accentColor: data.subtitleAccentColor as string}));
-      if (data.exportResolution === '720p' || data.exportResolution === '1080p') setExportResolution(data.exportResolution);
-      if (typeof data.bgmVolume === 'number' && Number.isFinite(data.bgmVolume))
-        setBgmVolume(Math.max(0, Math.min(1, data.bgmVolume)));
-    } catch { /* malformed storage should never crash the production flow */ }
-    finally { setHydrated(true); }
-  }, []);
-  useEffect(() => {
-    // Never overwrite a saved project with React's initial empty state before hydration.
-    // This matters especially in Next.js development Strict Mode.
-    if (!hydrated) return;
-    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ activeTab, title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume,
-      voice, voiceEngine, kokoroVoice, geminiVoiceModel, geminiVoiceName, geminiVoiceStyle,
-      subtitleAccentColor, subtitleSettings, exportResolution, subtitleOverrides })); }
-    catch { /* quota/private browsing: the in-memory project still works */ }
-  }, [hydrated, activeTab, title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume,
-    voice, voiceEngine, kokoroVoice, geminiVoiceModel, geminiVoiceName, geminiVoiceStyle,
-    subtitleAccentColor, subtitleSettings, exportResolution, subtitleOverrides]);
+      await saveQueueRef.current.save(latestProjectStateRef.current);
+      setSaveState('saved');
+    }catch(err){
+      setSaveState('error');
+      const msg=err instanceof Error?err.message:String(err);
+      setError('Project autosave failed: '+msg);
+      throw err;
+    }
+  },[hydrated,projectSlug]);
+  useEffect(()=>{
+    if(!hydrated||!projectSlug)return;
+    if(saveTimerRef.current)clearTimeout(saveTimerRef.current);
+    saveTimerRef.current=setTimeout(()=>{void flushProject().catch(()=>{});},650);
+    return()=>{if(saveTimerRef.current)clearTimeout(saveTimerRef.current);};
+  },[hydrated,projectSlug,projectSnapshot,flushProject]);
+  const navigateToProject=async(slug?:string)=>{
+    if(busy)return;
+    try {
+      await flushProject();
+      window.location.assign(slug?'/studio?project='+encodeURIComponent(slug):'/');
+    }catch{ /* stay here so unsaved changes are visible */ }
+  };
 
   const setScene = useCallback((index: number, change: Partial<StudioScene>) => {
     if ('duration' in change || 'narration' in change || 'audioUrl' in change) setSubtitleOverrides(null);
