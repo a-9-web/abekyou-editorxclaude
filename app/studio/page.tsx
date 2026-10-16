@@ -1052,6 +1052,41 @@ export default function StudioPage() {
               <button type="button" disabled={!script.trim()||busy} onClick={()=>void runDirectionEngine('generator')}
                 className="liquid-btn-primary mt-5 px-5 py-3 text-sm">Auto-Generate Direction from Script & Assets (API)</button>
               {directionWarning && <p role="alert" className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">{directionWarning}</p>}
+            {directionReport && <div className="mb-5 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4">
+              <h3 className="font-semibold text-emerald-200">Direction Review & Approval · {directionReport.mode}</h3>
+              <p className="mt-1 text-xs text-slate-300">
+                {directionReport.plan.scenes.length} planned scene(s); {directionReport.matches.length} image matches;
+                {' '}{directionReport.direction.cues.length} visual actions;
+                {' '}{directionReport.direction.needs.length} proposed missing/variation slots.
+                Nothing is applied until you approve.
+              </p>
+              {directionReport.findings.length > 0 && <div className="mt-3 max-h-52 space-y-2 overflow-y-auto">
+                {directionReport.findings.map((finding,i) => <p key={i} className="text-xs text-slate-200">
+                  <strong>{finding.severity.toUpperCase()} · Scene {finding.sceneIndex+1}:</strong> {finding.message}
+                </p>)}
+              </div>}
+              {directionReport.transitionFixes?.length ? <p className="mt-3 text-xs text-amber-200">
+                Proposed continuity corrections: {directionReport.transitionFixes.map(f =>
+                  'Scene ' + (f.sceneIndex+1) + ' → transition none (' + f.reason + ')').join(' · ')}
+              </p> : null}
+              <details className="mt-3 text-xs text-slate-300">
+                <summary className="cursor-pointer">Preview parsed scenes before applying</summary>
+                <div className="mt-2 max-h-56 space-y-2 overflow-auto">
+                  {directionReport.plan.scenes.map((scene,i) => <div key={i} className="rounded-lg border border-white/10 p-2">
+                    <strong>{i+1}. {scene.title} · Image #{scene.visualIndex ?? 'missing'}</strong>
+                    <p>{scene.narration}</p>
+                    <p className="text-slate-400">{scene.visualPrompt}</p>
+                  </div>)}
+                </div>
+              </details>
+              <button onClick={applyDirectionImprovements} disabled={busy}
+                className="mt-4 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-40">
+                Approve & Apply AI Direction
+              </button>
+              <p className="mt-2 text-xs text-slate-400">Apply reviewed suggestions to the storyboard.
+                Missing images become persistent dashed slots. Continuity cuts are recommendations until narration is realigned.</p>
+            </div>}
+
 
               
             </section>
