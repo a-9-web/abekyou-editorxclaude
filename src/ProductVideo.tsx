@@ -117,6 +117,7 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, 
           tempo={tempo}
           audioPlaybackRate={clip.narrationPlaybackRate ?? 1.0}
           audioEnabled={audioEnabled}
+          showLegacySubtitle={!subtitles || subtitles.length === 0}
           imageEffect={imageEffect}
           subtitleAudioVolume={subtitleAudioVolume}
           scale={clip.scale}
@@ -355,6 +356,7 @@ interface VideoClipComponentProps {
   tempo?: number;
   audioPlaybackRate: number;
   audioEnabled: boolean;
+  showLegacySubtitle?: boolean;
   imageEffect: 'none' | 'kenBurns' | 'zoom' | 'pan' | 'zoomOut' | 'pulse';
   sceneDurationFrames: number;
   subtitleAudioVolume?: number; // 字幕読み上げの音量
@@ -374,6 +376,7 @@ const VideoClipComponent: React.FC<VideoClipComponentProps> = ({
   tempo = 1.0,
   audioPlaybackRate,
   audioEnabled,
+  showLegacySubtitle = true,
   imageEffect,
   subtitleAudioVolume = 0.8,
   scale,
@@ -567,7 +570,7 @@ const VideoClipComponent: React.FC<VideoClipComponentProps> = ({
 
           {/* Subtitles - シーンの全期間表示（clip.textが設定されている場合、かつaudioEnabledがtrueの場合のみ） */}
           {/* 編集前の動画（audioEnabled=false）では字幕を表示しない */}
-          {audioEnabled && clip.text && clip.text.trim() && <Subtitle text={clip.text} />}
+          {showLegacySubtitle && audioEnabled && clip.text && clip.text.trim() && <Subtitle text={clip.text} />}
         </LayoutTemplate>
       </ClipTransition>
     </AbsoluteFill>
