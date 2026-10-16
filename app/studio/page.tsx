@@ -699,18 +699,67 @@ export default function StudioPage() {
           </Section>
 
           <Section number="2" title="Production Voiceover" description="Generate, audition, or import narration and music. Scenes can be drafted in Section 1 or refined later in Direction Engine.">
+            <div className="mb-4 grid gap-3 rounded-xl border border-violet-400/25 bg-violet-500/5 p-4 lg:grid-cols-2">
+              <label className="text-sm font-semibold text-slate-200">Voice Engine
+                <select aria-label="Voice Engine Selector" value={voiceEngine}
+                  onChange={e => setVoiceEngine(e.target.value as VoiceEngine)}
+                  className="mt-2 block w-full rounded-xl border border-white/15 bg-[#252936] p-3 text-white">
+                  <option value="gemini">Gemini 3.8 Flash TTS (cloud expressive)</option>
+                  <option value="kokoro">Kokoro 82M (local CPU / free)</option>
+                  <option value="edge">Edge-TTS (online fallback)</option>
+                </select>
+              </label>
+              <div className="text-xs leading-relaxed text-slate-300">
+                {voiceEngine === 'gemini' ? 'Gemini: natural expressive cloud speech; consumes available API quota. Your key stays in .env.local.' :
+                  voiceEngine === 'kokoro' ? 'Kokoro: local open-source CPU synthesis after initial ONNX model download. First run may take several minutes; no GPU is required.' :
+                  'Edge: free online speech service, with measured per-word boundaries. It is NOT an offline engine.'}
+              </div>
+            </div>
+            {voiceEngine === 'kokoro' && <label className="mb-4 block text-sm text-slate-300">
+              Kokoro 82M Voice
+              <select aria-label="Kokoro Voice" value={kokoroVoice}
+                onChange={e => setKokoroVoice(e.target.value as KokoroVoice)}
+                className="mt-2 block w-full rounded-xl border border-white/15 bg-[#252936] p-3 text-white">
+                <option value="af_heart">af_heart · Conversational female</option>
+                <option value="am_adam">am_adam · Grounded male</option>
+                <option value="am_michael">am_michael · Documentary male</option>
+                <option value="bf_emma">bf_emma · British female</option>
+              </select>
+            </label>}
+            {voiceEngine === 'gemini' && <div className="mb-4 grid gap-3 sm:grid-cols-2">
+              <label className="text-sm text-slate-300">Gemini TTS model
+                <select value={geminiVoiceModel} onChange={e => setGeminiVoiceModel(e.target.value)}
+                  className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white">
+                  <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS</option>
+                  <option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS</option>
+                </select>
+              </label>
+              <label className="text-sm text-slate-300">Gemini actor
+                <select value={geminiVoiceName} onChange={e => setGeminiVoiceName(e.target.value)}
+                  className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white">
+                  {['Kore','Puck','Charon','Zephyr','Fenrir'].map(name => <option value={name} key={name}>{name}</option>)}
+                </select>
+              </label>
+              <label className="sm:col-span-2 text-sm text-slate-300">Expressive delivery · tone, pace and style (not spoken)
+                <textarea aria-label="Expressive voice delivery" value={geminiVoiceStyle} maxLength={400}
+                  onChange={e => setGeminiVoiceStyle(e.target.value)} rows={2}
+                  placeholder="Warm, intimate narration; measured pauses, natural pace, quiet emphasis; never announcer-like."
+                  className="mt-2 w-full rounded-lg border border-white/15 bg-[#252936] p-3 text-white" />
+              </label>
+            </div>}
+
             <div className="flex flex-wrap items-end gap-3">
-              <label className="flex-1 text-sm text-slate-300">Narrator voice
+              {voiceEngine === 'edge' && <label className="flex-1 text-sm text-slate-300">Edge narrator voice
                 <select value={voice} onChange={e => setVoice(e.target.value)} className="mt-2 block w-full rounded-xl border border-white/15 bg-[#222633] p-3 text-white">
                   {VOICES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
-              </label>
-              <button onClick={() => void testVoice()} disabled={busy} className="rounded-xl border border-indigo-400/50 px-5 py-3 font-semibold text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-40">Test voice</button>
-              <button onClick={() => void generateVoices()} disabled={!scenes.length || busy} className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold hover:bg-indigo-500 disabled:opacity-40">Generate all narration</button>
+              </label>}
+              {voiceEngine === 'edge' && <button onClick={() => void testVoice()} disabled={busy} className="rounded-xl border border-indigo-400/50 px-5 py-3 font-semibold text-indigo-200 hover:bg-indigo-500/10 disabled:opacity-40">Test Edge voice</button>}
+              <button onClick={() => void generateVoices()} disabled={!scenes.length || busy} className="rounded-xl bg-indigo-600 px-5 py-3 font-semibold hover:bg-indigo-500 disabled:opacity-40">Generate All Scenes Audio</button>
             </div>
             {voiceSampleUrl && <audio controls src={voiceSampleUrl} className="mt-3 w-full max-w-md" aria-label="Test voice sample" />}
-            <p className="mt-2 text-xs text-slate-500">Edge TTS uses Python and an Internet connection, but does not require a paid API. If unavailable, upload MP3/WAV recordings to individual scenes below.</p>
-            <div className="mt-5 rounded-xl border border-violet-400/20 bg-violet-500/5 p-4">
+            <p className="mt-2 text-xs text-slate-500">Audio generation runs sequentially to respect memory and provider limits. Gemini/Kokoro word highlighting uses estimated timings; Edge supplies measured WordBoundary events. The old generated audio files are retained for safe rollback and cleaned by the existing upload retention policy.</p>
+            {voiceEngine === 'gemini' && <div className="mt-5 rounded-xl border border-violet-400/20 bg-violet-500/5 p-4">
               <p className="font-semibold text-violet-200">Expressive TTS audition · experimental (short sample only)</p>
               <p className="mt-1 text-xs text-slate-400">Gemini 3.8 uses the same script but follows voice-direction metadata. Each new click calls Google&apos;s API using your key; listen and compare before deciding whether to use it for full videos.</p>
               <label className="mt-3 block text-xs text-slate-300">Audition words (identical input for Edge and Gemini)
@@ -732,8 +781,8 @@ export default function StudioPage() {
                 <button onClick={() => void auditionGeminiVoice()} disabled={busy} className="rounded-lg border border-violet-400/40 px-4 py-2 text-sm font-semibold text-violet-200 disabled:opacity-40">Generate Gemini sample (API call)</button>
                 {geminiVoiceSampleUrl && <audio src={geminiVoiceSampleUrl} controls className="max-w-full" aria-label="Gemini expressive TTS sample" />}
               </div>
-              <p className="mt-2 text-xs text-slate-500">This is an A/B quality experiment, not yet an automatic full-narration provider. Do not paste API keys here.</p>
-            </div>
+              <p className="mt-2 text-xs text-slate-500">Optional quick audition. The production Generate All Scenes Audio button above uses this same selected Gemini provider, model and voice. Never paste API keys here.</p>
+            </div>}
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
               <div>
                 <label className="block text-sm font-semibold">Background music (MP3/WAV)
@@ -983,12 +1032,17 @@ export default function StudioPage() {
                         <p className="mt-1 line-clamp-2 text-xs text-slate-400">{scene.narration}</p>
                         <div className="mt-2 flex items-center gap-2">
                           <span className={'text-xs ' + (scene.audioUrl ? 'text-green-400' : 'text-amber-400')}>{scene.audioUrl ? '● Narration ready' : '○ Needs narration'}</span>
-                          <button disabled={busy} onClick={() => void regenerateSceneVoice(index)} className="text-xs text-indigo-300 underline disabled:opacity-40">{scene.audioUrl ? 'Regenerate voice' : 'Generate voice'}</button>
+                          <button disabled={busy} onClick={() => void regenerateSceneVoice(index)} className="text-xs text-indigo-300 underline disabled:opacity-40">{scene.audioUrl ? 'Regenerate Voice' : 'Generate Voice'}</button>
                           <label className="cursor-pointer text-xs text-indigo-300 underline">
                             Upload voice
                             <input type="file" accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" className="sr-only" onChange={e => { void addNarration(index, e.target.files?.[0]); e.currentTarget.value = ''; }} />
                           </label>
                         </div>
+                        {scene.audioUrl && <audio controls preload="none" src={scene.audioUrl}
+                          aria-label={'Scene ' + (index + 1) + ' narration preview'} className="mt-2 h-9 w-full max-w-md" />}
+                        {scene.audioUrl && <p className="mt-1 text-[10px] text-slate-400">
+                          {scene.wordTimingSource === 'aligned' ? 'Precise word boundaries' : 'Estimated word highlight timing'} · {scene.duration.toFixed(2)} seconds · Active provider: {voiceEngine}
+                        </p>}
                       </div>
                     </div>
                     {(scene.pendingAssets?.length ?? 0) > 0 && <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
