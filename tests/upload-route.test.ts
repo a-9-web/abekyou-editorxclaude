@@ -4,7 +4,8 @@ import type { NextRequest } from 'next/server';
 // Avoid actually writing to disk. The route's behaviour we care about
 // (status code, sub-directory routing, filename sanitization, response body)
 // is observable from the mocks' call args + the Response.
-vi.mock('fs/promises', () => ({
+vi.mock('fs/promises', async (importOriginal) => ({
+  ...await importOriginal<typeof import('node:fs/promises')>(),
   mkdir: vi.fn().mockResolvedValue(undefined),
   writeFile: vi.fn().mockResolvedValue(undefined),
 }));
