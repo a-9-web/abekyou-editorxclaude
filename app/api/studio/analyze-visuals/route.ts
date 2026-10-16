@@ -56,6 +56,9 @@ export async function POST(request: NextRequest) {
   }
   let authoredPlan: StudioPlan | null = null;
   if (mode === 'reviewer') {
+    if (!isRecord(input.plan)) {
+      return NextResponse.json({ error: 'Please paste a valid direction JSON plan before reviewing.' }, { status: 400 });
+    }
     try { authoredPlan = parseDirectorPlan(JSON.stringify(input.plan)); }
     catch { return NextResponse.json({ error: 'Please paste a valid direction JSON plan before reviewing.' }, { status: 400 }); }
   }
@@ -218,12 +221,23 @@ export async function POST(request: NextRequest) {
     let parsed: unknown;
     try { parsed = JSON.parse(output.replace(/^\s*\x60{3}(?:json)?\s*/i, '').replace(/\s*\x60{3}\s*$/, '')); }
     catch { return NextResponse.json({ error: 'Gemini returned invalid JSON; retry with fewer images or another model.', code: 'INVALID_MODEL_OUTPUT' }, { status: 502 }); }
-    const matches = validateVisualSuggestions(isRecord(parsed) && !('matches' in parsed) ? { ...parsed, matches: [] } : parsed, assets.length, scenes.length);
-    const direction = validateVisionDirection(parsed, scenes.length, assets.length);
+    let generatedPlan: StudioPlan | null = null;
+    if (mode === 'generator') {
+      try {
+        generatedPlan = parseGeneratedDirection(isRecord(parsed) ? parsed.plan : null);
+        const normalize = (v: string) => v.replace(/\s+/g, ' ').trim();
+        if (normalize(generatedPlan.scenes.map(scene => scene.narration).join(' ')) !== normalize(userScript)) {
+          return NextResponse.json({ error: 'Generated narration did not exactly cover your original script. No plan was loaded. Try a shorter script.' }, { status: 502 });
+        }
+      } catch { return NextResponse.json({ error: 'AI generated an invalid Studio plan. Nothing was overwritten. Try a smaller script.' }, { status: 502 }); }
+    }
+    const sceneCount = generatedPlan?.scenes.length ?? scenes.length;
+    const matches = validateVisualSuggestions(isRecord(parsed) && !('matches' in parsed) ? { ...parsed, matches: [] } : parsed, assets.length, sceneCount);
+    const direction = validateVisionDirection(parsed, sceneCount, assets.length);
     const findings: DirectionFinding[] = isRecord(parsed) && Array.isArray(parsed.findings)
       ? parsed.findings.slice(0, 40).flatMap((entry): DirectionFinding[] => {
         if (!isRecord(entry) || !Number.isInteger(entry.sceneIndex) ||
-          (entry.sceneIndex as number) < 0 || (entry.sceneIndex as number) >= scenes.length ||
+          (entry.sceneIndex as number) < 0 || (entry.sceneIndex as number) >= sceneCount ||
           !['info', 'warning', 'action'].includes(String(entry.severity)) || typeof entry.message !== 'string') return [];
         return [{ sceneIndex: entry.sceneIndex as number, severity: entry.severity as DirectionFinding['severity'],
           message: entry.message.slice(0, 450) }];
@@ -231,17 +245,12 @@ export async function POST(request: NextRequest) {
     const transitionFixes = mode === 'reviewer' && isRecord(parsed) && Array.isArray(parsed.transitionFixes)
       ? parsed.transitionFixes.slice(0, 25).flatMap((entry): Array<{sceneIndex:number;reason:string}> => {
         if (!isRecord(entry) || !Number.isInteger(entry.sceneIndex) || (entry.sceneIndex as number) < 0 ||
-            (entry.sceneIndex as number) >= scenes.length) return [];
+            (entry.sceneIndex as number) >= sceneCount) return [];
         const index = entry.sceneIndex as number;
         // Never trust arbitrary model requests to alter transitions.
         if (!/\([ivx]+\)/i.test(scenes[index]?.title || '')) return [];
         return [{ sceneIndex: index, reason: typeof entry.reason === 'string' ? entry.reason.slice(0, 250) : '' }];
       }) : [];
-    let generatedPlan: StudioPlan | null = null;
-    if (mode === 'generator') {
-      try { generatedPlan = parseGeneratedDirection(isRecord(parsed) ? parsed.plan : null); }
-      catch { return NextResponse.json({ error: 'AI generated an invalid Studio plan. Nothing was overwritten. Try a smaller script.' }, { status: 502 }); }
-    }
     if (mode === 'inspect' && !matches.length && !direction.cues.length && !direction.needs.length && !direction.cuts.length) {
       return NextResponse.json({ error: 'Gemini returned no usable image matches or editorial suggestions.', code: 'NO_VALID_DIRECTION' }, { status: 502 });
     }
