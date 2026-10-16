@@ -1052,6 +1052,7 @@ export default function StudioPage() {
               <button type="button" disabled={!script.trim()||busy} onClick={()=>void runDirectionEngine('generator')}
                 className="liquid-btn-primary mt-5 px-5 py-3 text-sm">Auto-Generate Direction from Script & Assets (API)</button>
               {directionWarning && <p role="alert" className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">{directionWarning}</p>}
+
               
             </section>
             <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="locked-scenes-heading">
