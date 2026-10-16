@@ -237,8 +237,8 @@ export const TimeBasedSubtitle: React.FC<TimeBasedSubtitleProps> = ({ subtitles,
               const scale = isActive && channelPreset !== 'documentary' ? 1.06 : 1;
               const pop = channelPreset === 'pop-box';
               const impact = channelPreset === 'impact';
-              const activeColor = impact ? '#ffe95b' : pop
-                ? contrastOnAccent(accent) : accent;
+              const activeColor = pop ? contrastOnAccent(accent)
+                : channelPreset === 'documentary' ? rgbaFromHex(accent, .72) : accent;
               const wordColor = isActive ? activeColor : activeSubtitle.color;
               const glow = channelPreset === 'highlight' && isActive
                 ? '0 0 8px ' + rgbaFromHex(accent,.8) + ', 0 0 18px ' + rgbaFromHex(accent,.38)
