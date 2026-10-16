@@ -299,7 +299,6 @@ export default function StudioPage() {
     const onSeeked:CallbackListener<'seeked'>=event=>setCinemaFrame(event.detail.frame);
     player.addEventListener('timeupdate',onTimeUpdate);
     player.addEventListener('seeked',onSeeked);
-    setCinemaFrame(player.getCurrentFrame());
     return()=>{
       player.removeEventListener('timeupdate',onTimeUpdate);
       player.removeEventListener('seeked',onSeeked);
