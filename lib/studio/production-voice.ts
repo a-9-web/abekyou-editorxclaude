@@ -64,7 +64,7 @@ export function estimatedWordTimings(text: string, duration: number): WordTiming
 }
 
 export function applyNarrationResult(scene: StudioScene, result: NarrationResponse): StudioScene {
-  if (!result.url || !/^\/uploads\/audio\/[a-zA-Z0-9_.-]+\.(mp3|wav)$/.test(result.url)) {
+  if (!result.url || !/^\/(?:uploads\/audio|projects\/[a-z0-9-]+\/audio)\/[a-zA-Z0-9_.-]+\.(mp3|wav)$/.test(result.url)) {
     throw new Error('Voice API returned an invalid audio URL.');
   }
   const seconds = result.durationSeconds;
