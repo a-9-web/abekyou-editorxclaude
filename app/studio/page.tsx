@@ -1298,7 +1298,7 @@ export default function StudioPage() {
         {activeTab > 1 && activeTab < 6 && <div className="mt-6 flex justify-end">
           <button type="button" disabled={busy} onClick={() => setActiveTab((activeTab+1) as StudioTab)}
             className="liquid-btn-primary px-6 py-3 text-sm">
-            Continue to {STUDIO_STEPS[activeTab].title} →
+            Continue to {STUDIO_STEPS.find(step => step.id === activeTab + 1)?.title ?? 'Next Step'} →
           </button>
         </div>}
         <p className="mt-10 text-center text-xs text-slate-500">
