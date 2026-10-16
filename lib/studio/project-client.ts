@@ -18,7 +18,7 @@ export async function uploadProjectMedia(
 ):Promise<ImportedProjectMedia>{
   // Images/audio are written directly to the owning project, avoiding
   // leftover staging copies under the flat public/uploads/ directories.
-  const uploaded=await uploadFile(file,'Upload failed',{projectSlug:slug});
+  const uploaded=await uploadFile(file,'Upload failed',{projectSlug:slug,projectKind:kind});
   // Retain the server's MIME classification check for the requested group.
   if ((kind==='audio' && uploaded.type!=='audio') ||
       (kind==='assets' && !['image','video'].includes(uploaded.type??''))) {
