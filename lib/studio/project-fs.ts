@@ -25,7 +25,7 @@ export type StudioProjectSummary = Pick<StudioProject, 'slug'|'title'|'createdAt
 const FOLDERS = ['transcript', 'assets', 'audio', 'direction', 'exports'] as const;
 const ALLOWED_FIELDS = new Set([
   'title', 'activeTab', 'script', 'scenes', 'assets', 'subtitleOverrides',
-  'sfxLibrary', 'bgmUrl', 'bgmVolume', 'visualStyle', 'customStyle', 'batchSize',
+  'sfxLibrary', 'bgmUrl', 'bgmVolume', 'bgmStartTime', 'bgmEndTime', 'visualStyle', 'customStyle', 'batchSize',
   'subtitleSettings', 'subtitleAccentColor', 'exportResolution',
   'voice', 'voiceEngine', 'kokoroVoice', 'geminiVoiceModel', 'geminiVoiceName',
   'geminiVoiceStyle', 'directorJson', 'directionMode', 'assetPrompt', 'proPrompt', 'lastExport',
