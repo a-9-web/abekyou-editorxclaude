@@ -23,6 +23,7 @@ const geminiResponse = (payload: unknown) => ({
   candidates: [{ content: { parts: [{ text: JSON.stringify(payload) }] } }],
 });
 const provider = vi.fn();
+let now = 100000;
 async function call(payload: Record<string, unknown>) {
   return POST(new NextRequest('http://localhost:3000/api/studio/analyze-visuals', {
     method: 'POST', body: JSON.stringify(payload),
@@ -30,6 +31,8 @@ async function call(payload: Record<string, unknown>) {
   }));
 }
 beforeEach(() => {
+  now += 15000; // respect the endpoint's real 12-second free-tier cooldown
+  vi.spyOn(Date, 'now').mockReturnValue(now);
   process.env.GEMINI_API_KEY = 'test-key-not-a-secret';
   provider.mockReset();
   vi.stubGlobal('fetch', provider);
@@ -38,6 +41,7 @@ afterEach(() => {
   if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
   else process.env.GEMINI_API_KEY = originalKey;
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('Phase 2 Stage 2 — dual-mode vision endpoint integration', () => {
