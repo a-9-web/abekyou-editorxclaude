@@ -31,7 +31,7 @@ import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
 
 import {
   draftFromScript, durationForNarrationFile, parseDirectorPlan,
-  sceneToClips, scenesToSubtitles, splitStudioScenesForEdgeTts, splitNarrationForEdgeTts,
+  sceneToClips, scenesToSubtitles, splitStudioScenesForEdgeTts,
   type StudioAsset, type StudioScene, type SceneEffect, type SceneTransition,
 } from '@/lib/studio/plan';
 
@@ -55,7 +55,8 @@ function mediaDuration(url: string): Promise<number> {
       window.clearTimeout(timeout);
       const seconds = audio.duration;
       audio.src = '';
-      Number.isFinite(seconds) && seconds > 0 ? resolve(seconds) : reject(new Error('Invalid audio duration.'));
+      if(Number.isFinite(seconds) && seconds > 0) resolve(seconds);
+      else reject(new Error('Invalid audio duration.'));
     };
     audio.onerror = () => { window.clearTimeout(timeout); reject(new Error('Could not read the audio file.')); };
     audio.preload = 'metadata';
@@ -185,7 +186,6 @@ export default function StudioPage() {
     geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
     subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,directorJson]);
   // Prompt sidecars are set below, after memoized prompt generation.
-  latestProjectStateRef.current=projectSnapshot;
   const flushProject=useCallback(async()=>{
     if(!hydrated||!projectSlug||!saveQueueRef.current)return;
     if(saveTimerRef.current){clearTimeout(saveTimerRef.current);saveTimerRef.current=null;}
@@ -268,7 +268,9 @@ export default function StudioPage() {
   }), [title, script, visualStyle, customStyle, batchSize, assets, scenes]);
   const assetPrompt = useMemo(() => buildAssetGenerationPrompt(promptOptions), [promptOptions]);
   const proPrompt = useMemo(() => buildProDirectionPrompt(promptOptions), [promptOptions]);
-  latestProjectStateRef.current={...projectSnapshot,assetPrompt,proPrompt};
+  useEffect(()=>{
+    latestProjectStateRef.current={...projectSnapshot,assetPrompt,proPrompt};
+  },[projectSnapshot,assetPrompt,proPrompt]);
 
   const resetProject = () => {
     if (busy) return;
