@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
   lastRequestAt = Date.now();
   try {
     const timeout = new AbortController();
-    const timer = setTimeout(() => timeout.abort(), 90000);
+    const timer = setTimeout(() => timeout.abort(), 180000);
     let response: Response;
     try {
       response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
     const timeout = err instanceof Error && err.name === 'AbortError';
     console.warn('[studio/gemini-production] synthesis', timeout ? 'timed out' : 'failed');
     return NextResponse.json({ error: timeout
-      ? 'Gemini production audio timed out after 90 seconds.'
+      ? 'Gemini production audio timed out after three minutes.'
       : 'Gemini production voice request failed. Check server logs and your model availability.',
     }, { status: 502 });
   } finally { busy = false; }
