@@ -1,0 +1,88 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { GEMINI_VOICE_MODELS, GEMINI_PREBUILT_VOICES, speechRequest, extractGeminiWav, type GeminiVoiceModel } from '@/lib/studio/gemini-voice';
+import { MAX_PRODUCTION_VOICE_TEXT, wavDurationSeconds } from '@/lib/studio/production-voice';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+let busy = false;
+let lastRequestAt = 0;
+
+/** Separate from audition: produces full-scene audio files for the real timeline.
+ * Word timings are ESTIMATED; Gemini 3.8 does not supply per-word acoustic boundaries.
+ */
+export async function POST(request: NextRequest) {
+  if (!['localhost', '127.0.0.1', '::1'].includes(request.nextUrl.hostname.toLowerCase())) {
+    return NextResponse.json({ error: 'Localhost only.' }, { status: 403 });
+  }
+  if (!process.env.GEMINI_API_KEY) return NextResponse.json({
+    error: 'Set GEMINI_API_KEY in .env.local to enable Gemini production audio; plan availability and quota are not guaranteed.',
+  }, { status: 503 });
+  let input: unknown;
+  try { input = await request.json(); }
+  catch { return NextResponse.json({ error: 'Invalid JSON.' }, { status: 400 }); }
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return NextResponse.json({ error: 'Expected a narration request.' }, { status: 400 });
+  }
+  const raw = input as Record<string, unknown>;
+  const text = typeof raw.text === 'string' ? raw.text.trim() : '';
+  const style = typeof raw.style === 'string' ? raw.style.trim() : '';
+  const model = raw.model ?? 'gemini-3.8-flash-tts';
+  const voice = raw.voice ?? 'Kore';
+  if (!text || text.length > MAX_PRODUCTION_VOICE_TEXT || style.length > 400 ||
+      !GEMINI_VOICE_MODELS.some(m => m === model) ||
+      !GEMINI_PREBUILT_VOICES.some(v => v === voice)) {
+    return NextResponse.json({ error: 'Scene text must be 1–3000 characters, delivery notes up to 400 characters, and model/voice must be supported.' }, { status: 400 });
+  }
+  if (busy || Date.now() - lastRequestAt < 8000) return NextResponse.json({
+    error: 'Gemini speech needs an eight-second pause between scene requests. Please retry shortly.',
+    code: 'RATE_LIMITED',
+  }, { status: 429 });
+  busy = true;
+  lastRequestAt = Date.now();
+  try {
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), 90000);
+    let response: Response;
+    try {
+      response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY! },
+        body: JSON.stringify(speechRequest(model as GeminiVoiceModel, text, style, voice as string)),
+        signal: timeout.signal,
+      });
+    } finally { clearTimeout(timer); }
+    if (!response.ok) {
+      const error = response.status === 429 ? 'Gemini TTS quota/rate limit exceeded.' :
+        [401,403].includes(response.status) ? 'Gemini model permission denied for this API key.' :
+        response.status === 404 ? 'Gemini TTS model unavailable to this project.' :
+        'Gemini TTS provider request failed (HTTP ' + response.status + ').';
+      return NextResponse.json({ error, code: 'PROVIDER_FAILED' }, { status: 502 });
+    }
+    const body: unknown = await response.json();
+    const wav = extractGeminiWav(body);
+    if (!wav) return NextResponse.json({ error: 'Gemini did not return valid WAV audio.', code: 'INVALID_AUDIO' }, { status: 502 });
+    let durationSeconds: number;
+    try { durationSeconds = wavDurationSeconds(wav); }
+    catch { return NextResponse.json({ error: 'Gemini returned WAV with invalid PCM or duration metadata.', code: 'INVALID_AUDIO' }, { status: 502 }); }
+    const filename = 'gemini-production-' + randomUUID() + '.wav';
+    const dir = path.join(process.cwd(), 'public', 'uploads', 'audio');
+    await mkdir(dir, { recursive: true });
+    await writeFile(path.join(dir, filename), wav);
+    return NextResponse.json({
+      url: '/uploads/audio/' + filename,
+      size: wav.length, durationSeconds,
+      words: [], wordTimingStatus: 'estimated',
+      provider: 'gemini',
+    });
+  } catch (err) {
+    const timeout = err instanceof Error && err.name === 'AbortError';
+    console.warn('[studio/gemini-production] synthesis', timeout ? 'timed out' : 'failed');
+    return NextResponse.json({ error: timeout
+      ? 'Gemini production audio timed out after 90 seconds.'
+      : 'Gemini production voice request failed. Check server logs and your model availability.',
+    }, { status: 502 });
+  } finally { busy = false; }
+}
