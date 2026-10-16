@@ -42,6 +42,49 @@ describe('Remotion active-word karaoke rendering', () => {
     expect(screen.getByText('the')).not.toHaveStyle({ color: '#22c55e' });
   });
 
+  it('reserves full bold glyph widths while active inner transforms never change outer layout', () => {
+    frameState.frame = 5;
+    const view = render(<TimeBasedSubtitle subtitles={[aligned]} totalDuration={2} />);
+    const containers = [...view.container.querySelectorAll('[data-word-container]')] as HTMLElement[];
+    expect(containers).toHaveLength(3);
+    const initial = containers.map(el => ({
+      outer: {display:el.style.display, position:el.style.position, width:el.style.width},
+      reservation: (el.querySelector('[data-bold-reservation]') as HTMLElement).style.cssText,
+      text: (el.querySelector('[data-bold-reservation]') as HTMLElement).textContent,
+    }));
+    for (const el of containers) {
+      const ghost = el.querySelector('[data-bold-reservation]') as HTMLElement;
+      expect(ghost).toHaveStyle({visibility:'hidden', fontWeight:'900'});
+      expect(ghost.getAttribute('aria-hidden')).toBe('true');
+      expect(el).toHaveStyle({display:'inline-grid'});
+      expect(el.querySelector('[data-visible-word]')).toBeInTheDocument();
+    }
+    expect((containers[0].querySelector('[data-visible-word]') as HTMLElement).style.transform).toBe('scale(1.06)');
+    frameState.frame = 14;
+    view.rerender(<TimeBasedSubtitle subtitles={[aligned]} totalDuration={2} />);
+    const next = [...view.container.querySelectorAll('[data-word-container]')] as HTMLElement[];
+    expect(next.map(el => ({
+      outer: {display:el.style.display, position:el.style.position, width:el.style.width},
+      reservation: (el.querySelector('[data-bold-reservation]') as HTMLElement).style.cssText,
+      text: (el.querySelector('[data-bold-reservation]') as HTMLElement).textContent,
+    }))).toEqual(initial);
+    expect((next[0].querySelector('[data-visible-word]') as HTMLElement).style.transform).toBe('scale(1)');
+    expect((next[1].querySelector('[data-visible-word]') as HTMLElement).style.transform).toBe('scale(1.06)');
+  });
+
+  it('renders documentary without scaling, pop-box badge and outlined uppercase impact', () => {
+    frameState.frame = 5;
+    const documentary = render(<TimeBasedSubtitle subtitles={[{...aligned,channelPreset:'documentary'}]} totalDuration={2}/>);
+    const word = documentary.container.querySelector('[data-visible-word]') as HTMLElement;
+    expect(word.style.transform).toBe('scale(1)');
+    documentary.rerender(<TimeBasedSubtitle subtitles={[{...aligned,channelPreset:'pop-box',boxOpacity:.8}]} totalDuration={2}/>);
+    expect((documentary.container.querySelector('[data-visible-word]') as HTMLElement).style.backgroundColor).toContain('rgba(');
+    documentary.rerender(<TimeBasedSubtitle subtitles={[{...aligned,channelPreset:'impact'}]} totalDuration={2}/>);
+    expect((documentary.container.querySelector('p') as HTMLElement).style.textTransform).toBe('uppercase');
+    const active = documentary.container.querySelector('[data-visible-word]') as HTMLElement;
+    expect(active.style.color).toBe('rgb(255, 233, 91)');
+  });
+
   it('uses normal text when timestamps are missing, preserving legacy captions', () => {
     frameState.frame = 30;
     const legacy: Subtitle = { ...aligned, wordTimings: undefined };
