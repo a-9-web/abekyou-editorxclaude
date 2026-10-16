@@ -172,7 +172,8 @@ export function parseDirectorPlan(input: string): StudioPlan {
     const narration = asString(value.narration, 50000);
     if (!narration) throw new Error('Scene ' + (index + 1) + ' has no narration.');
     const rawIndex = value.visualIndex;
-    const visualIndex = typeof rawIndex === 'number' && Number.isInteger(rawIndex) && rawIndex >= 0 && rawIndex <= 1000 ? rawIndex : index;
+    const visualIndex = rawIndex === null ? null :
+      typeof rawIndex === 'number' && Number.isInteger(rawIndex) && rawIndex >= 0 && rawIndex <= 1000 ? rawIndex : index;
     const duration = typeof value.duration === 'number' && Number.isFinite(value.duration) && value.duration >= 1 && value.duration <= 300
       ? value.duration : estimatedDuration(narration);
     const effect = EFFECTS.find(x => x === value.effect) ?? 'kenBurns';
