@@ -1445,68 +1445,120 @@ export default function StudioPage() {
               <button disabled={busy||!scenes.length} onClick={()=>setActiveTab(6)} className="liquid-btn-primary px-6 py-3 text-sm">Continue to Step 6: Preview & Export →</button>
             </footer>
           </div>}
-          {activeTab === 6 && <div role="tabpanel" id="studio-step-panel-6" aria-labelledby="studio-step-tab-6">
-          <Section number="6" title="Preview & Export" description="Watch the actual Remotion composition, check completion and export an approved MP4.">
-
-            {clips.length ? <>
-              <div className="mx-auto max-w-4xl overflow-hidden rounded-2xl border border-white/20 bg-black">
-                <Player component={ProductVideo} inputProps={{
-                  clips, productName: title, resolution: '720p' as const, aspectRatio: '16:9' as const,
-                  audioEnabled: true, subtitles, bgmUrl: bgmUrl || null, bgmVolume, bgmStartTime, bgmEndTime,
-                }} durationInFrames={frames} fps={30} compositionWidth={1280} compositionHeight={720} controls
-                  style={{ width: '100%', aspectRatio: '16 / 9' }} />
-              </div>
-              <div className="mt-5 rounded-xl border border-white/15 bg-black/20 p-4" aria-label="Approval Checklist Card">
-                <h3 className="mb-3 font-semibold text-white">Final Approval Checklist</h3>
-                <div className="grid gap-3 sm:grid-cols-2 text-sm">
-                  <p><span className="text-slate-400">Total duration:</span> <strong>{approvalChecklist.durationLabel}</strong></p>
-                  <p><span className="text-slate-400">Scenes:</span> <strong>{approvalChecklist.totalScenes}</strong></p>
-                  <p><span className="text-slate-400">Visual coverage:</span> <strong>{approvalChecklist.matchedScenes} / {approvalChecklist.totalScenes} scenes matched</strong></p>
-                  <p><span className="text-slate-400">Audio:</span> <strong>{approvalChecklist.missingVoices === 0 ? 'All scenes have voiceover' : approvalChecklist.missingVoices + ' scene(s) missing voiceover'}</strong></p>
-                  <p><span className="text-slate-400">Imported assets:</span> <strong>{approvalChecklist.totalAssets}</strong></p>
-                  <p><span className="text-slate-400">Variation slots:</span> <strong>{approvalChecklist.readyVariationSlots} ready · {approvalChecklist.missingVariationSlots} pending</strong></p>
+          {activeTab === 6 && <div role="tabpanel" id="studio-step-panel-6" aria-labelledby="studio-step-tab-6" className="space-y-6">
+            <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="master-cinema-player">
+              <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">Step 06 · Cinema Review</p>
+                  <h1 id="master-cinema-player" className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">Master Cinema Player</h1>
+                  <p className="mt-2 text-sm text-slate-400">Exact project timeline, cinematic transitions, SFX, music trim and channel subtitles in one final composition.</p>
                 </div>
-                {approvalChecklist.missingVariationSlots > 0 &&
-                  <p role="status" className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-                    {approvalChecklist.missingVariationSlots} recommended variation/overlay asset slot(s) remain empty.
-                    These are editorial warnings, not missing base scenes; approve knowingly before export.
-                  </p>}
-                {!approvalChecklist.canExport &&
-                  <p role="alert" className="mt-3 text-xs text-amber-200">Export requires a matched visual and recorded narration for every scene.</p>}
+                <span className="liquid-glass-card rounded-full px-3 py-2 text-xs text-indigo-100">16:9 · Remotion · 30 fps</span>
               </div>
-              <div className="mt-5 flex flex-wrap gap-3 text-sm">
-                <span className={'rounded-lg px-3 py-2 ' + (unmatched ? 'bg-amber-500/10 text-amber-200' : 'bg-green-500/10 text-green-300')}>{unmatched ? unmatched + ' scene(s) need visuals' : '✓ All visuals matched'}</span>
-                <span className={'rounded-lg px-3 py-2 ' + (unvoiced ? 'bg-amber-500/10 text-amber-200' : 'bg-green-500/10 text-green-300')}>{unvoiced ? unvoiced + ' scene(s) need narration' : '✓ All voices ready'}</span>
-                <span className="rounded-lg bg-indigo-500/10 px-3 py-2 text-indigo-200">Captions and camera effects prepared</span>
+              {clips.length>0 ? <>
+                <div className="mx-auto max-w-5xl overflow-hidden rounded-2xl border border-indigo-200/25 bg-black p-1 shadow-[0_12px_55px_rgba(0,0,0,0.5),inset_0_1px_0_rgba(255,255,255,0.18)]">
+                  <Player ref={cinemaPlayerRef} component={ProductVideo} inputProps={{
+                    clips, productName:title,resolution:'720p' as const,aspectRatio:'16:9' as const,
+                    audioEnabled:true,subtitles,bgmUrl:bgmUrl||null,bgmVolume,bgmStartTime,bgmEndTime,
+                  }} durationInFrames={frames} fps={30} compositionWidth={1280} compositionHeight={720}
+                    controls allowFullscreen style={{width:'100%',aspectRatio:'16 / 9'}}/>
+                </div>
+                <div className="mx-auto mt-4 flex max-w-5xl flex-wrap items-center gap-3 text-sm">
+                  <button type="button" aria-label="Play or pause preview" onClick={()=>cinemaPlayerRef.current?.toggle()} className="rounded-xl border border-white/20 px-4 py-2.5 text-indigo-200 hover:bg-white/10">Play / Pause</button>
+                  <label className="min-w-[180px] flex-1 text-xs text-slate-400">Scrub timeline
+                    <input aria-label="Scrub cinema preview" type="range" min="0" max={Math.max(1,frames-1)} step="1"
+                      value={Math.min(cinemaFrame,Math.max(0,frames-1))}
+                      onChange={e=>{const frame=Number(e.target.value);cinemaPlayerRef.current?.seekTo(frame);setCinemaFrame(frame);}}
+                      className="mt-2 block w-full"/>
+                  </label>
+                  <span aria-live="off" className="font-mono text-xs text-slate-300">Frame {cinemaFrame} / {frames} · {(cinemaFrame/30).toFixed(2)}s / {(frames/30).toFixed(2)}s</span>
+                  <button type="button" onClick={()=>{try{cinemaPlayerRef.current?.requestFullscreen();}catch{setError('Fullscreen is unavailable in this browser.');}}}
+                    className="rounded-xl border border-white/20 px-4 py-2.5 text-slate-200 hover:bg-white/10">Fullscreen</button>
+                </div>
+                <p className="mx-auto mt-3 max-w-5xl text-xs text-slate-500">Channel captions suppress the original clip-level subtitle overlay; audio timing and soundtrack levels match the final export inputs.</p>
+              </> : <p className="rounded-xl border border-white/10 bg-black/30 p-8 text-center text-slate-400">Create a scene plan in Direction to unlock the cinema preview.</p>}
+            </section>
+            <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Pre-Flight Readiness Checklist and Render Console">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-emerald-300">Production Pre-Flight</p>
+                <h2 className="mt-2 text-xl font-semibold text-white">Readiness Checklist & Render Command Bar</h2>
+                <p className="mt-2 text-sm text-slate-400">Confirm the essential media coverage before spending CPU time. Optional visual variations remain editorial notes.</p>
               </div>
-              <label className="mt-6 flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 bg-black/20 p-4 text-sm">
-                <input type="checkbox" checked={approved} onChange={e => setApproved(e.target.checked)} className="mt-1 h-4 w-4" />
-                <span>I have reviewed the visuals, script, narration, music and sound levels. I approve this video for export.</span>
-              </label>
-              <div className="mt-4 flex flex-wrap gap-3">
-                <label className="text-sm text-slate-200">Resolution
-                  <select aria-label="Export Resolution" value={exportResolution}
-                    onChange={e => { setExportResolution(e.target.value as VideoResolution); setApproved(false); setLastExport(null); }}
-                    className="ml-2 rounded-lg border border-white/20 bg-[#252936] px-3 py-2.5 text-white">
-                    <option value="1080p">1080p Full HD</option><option value="720p">720p HD</option>
+              <div className="mt-5 grid gap-3 sm:grid-cols-2" aria-label="Render readiness">
+                <div className="liquid-glass-card flex items-start gap-3 p-4">
+                  <span aria-hidden="true" className="text-lg text-emerald-300">✓</span>
+                  <div><p className="text-sm font-semibold text-white">Total Duration</p>
+                    <p className="mt-1 text-xs text-slate-300">{approvalChecklist.durationSeconds.toFixed(1)}s · {frames.toLocaleString()} frames @ 30fps</p>
+                  </div>
+                </div>
+                <div className="liquid-glass-card flex items-start justify-between gap-3 p-4">
+                  <div className="flex items-start gap-3">
+                    <span aria-hidden="true" className={'text-lg '+(approvalChecklist.missingVisuals===0?'text-emerald-300':'text-amber-300')}>{approvalChecklist.missingVisuals===0?'✓':'!'}</span>
+                    <div><p className="text-sm font-semibold text-white">Scene & Asset Coverage</p>
+                      <p className="mt-1 text-xs text-slate-300">{approvalChecklist.matchedScenes} / {approvalChecklist.totalScenes} scenes matched to visuals</p></div>
+                  </div>
+                  {approvalChecklist.missingVisuals>0 && <button type="button" onClick={()=>setActiveTab(5)} className="shrink-0 text-xs text-indigo-200 underline">Fix in Timeline →</button>}
+                </div>
+                <div className="liquid-glass-card flex items-start justify-between gap-3 p-4">
+                  <div className="flex items-start gap-3">
+                    <span aria-hidden="true" className={'text-lg '+(approvalChecklist.missingVoices===0?'text-emerald-300':'text-amber-300')}>{approvalChecklist.missingVoices===0?'✓':'!'}</span>
+                    <div><p className="text-sm font-semibold text-white">Narration Status</p>
+                      <p className="mt-1 text-xs text-slate-300">{approvalChecklist.voicedScenes} / {approvalChecklist.totalScenes} scenes voiced</p></div>
+                  </div>
+                  {approvalChecklist.missingVoices>0 && <button type="button" onClick={()=>setActiveTab(4)} className="shrink-0 text-xs text-indigo-200 underline">Fix in Voiceover →</button>}
+                </div>
+                <div className="liquid-glass-card flex items-start justify-between gap-3 p-4">
+                  <div className="flex items-start gap-3">
+                    <span aria-hidden="true" className={'text-lg '+(approvalChecklist.missingVariationSlots===0?'text-emerald-300':'text-amber-300')}>{approvalChecklist.missingVariationSlots===0?'✓':'!'}</span>
+                    <div><p className="text-sm font-semibold text-white">Unresolved Variation Slots</p>
+                      <p className="mt-1 text-xs text-slate-300">{approvalChecklist.missingVariationSlots} pending · optional editorial note, not an export blocker</p></div>
+                  </div>
+                  {approvalChecklist.missingVariationSlots>0 && <button type="button" onClick={()=>setActiveTab(3)} className="shrink-0 text-xs text-indigo-200 underline">Review Direction →</button>}
+                </div>
+              </div>
+              {!approvalChecklist.canExport && <p role="alert" className="mt-4 rounded-xl border border-amber-400/20 bg-amber-500/10 p-3 text-sm text-amber-200">Rendering requires an assigned visual and recorded narration for every scene.</p>}
+              <div className="mt-6 grid gap-4 rounded-2xl border border-white/10 bg-black/20 p-5 md:grid-cols-[minmax(220px,0.5fr)_minmax(0,1.5fr)]">
+                <label className="text-sm font-medium text-slate-200">Export Resolution
+                  <select aria-label="Export Resolution" value={exportResolution} onChange={e=>{setExportResolution(e.target.value as VideoResolution);setApproved(false);}}
+                    className="studio-step-input mt-2 block w-full p-3 text-sm">
+                    <option value="1080p">1080p Full HD (1920×1080)</option>
+                    <option value="720p">720p HD (1280×720)</option>
                   </select>
                 </label>
-                <button disabled={busy || !approved || !approvalChecklist.canExport} onClick={() => void exportVideo()}
-                  className="rounded-xl bg-green-600 px-6 py-3 font-semibold hover:bg-green-500 disabled:cursor-not-allowed disabled:opacity-35">
-                  {busy ? 'Rendering…' : 'Export approved ' + exportResolution + ' MP4'}
-                </button>
-
+                <label className="flex cursor-pointer items-start gap-3 text-sm text-slate-200">
+                  <input type="checkbox" checked={approved} onChange={e=>setApproved(e.target.checked)}
+                    className="mt-1 h-4 w-4 shrink-0 accent-indigo-400"/>
+                  <span>I have reviewed the visuals, narration, audio levels, and captions. I approve this video for final rendering.</span>
+                </label>
+                <div className="md:col-span-2 flex flex-wrap items-center justify-between gap-4 border-t border-white/10 pt-4">
+                  <p className="text-xs text-slate-400">Rendering uses the selected resolution and saves inside this project's exports folder.</p>
+                  <button type="button" disabled={busy||!approved||!approvalChecklist.canExport||!projectSlug}
+                    onClick={()=>void exportVideo()} className="liquid-btn-primary px-7 py-3.5 text-sm disabled:cursor-not-allowed disabled:opacity-35">
+                    {busy?'Rendering '+exportResolution+' MP4…':'Render Approved '+exportResolution+' MP4'}
+                  </button>
+                </div>
               </div>
-              {lastExport && <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3" role="status">
-                <p className="mb-2 text-sm text-emerald-200">MP4 render complete.</p>
-                <a href={lastExport.url} download={lastExport.filename}
-                  className="inline-flex rounded-lg bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:brightness-110">
-                  Download {lastExport.filename}
-                </a>
+              {renderProgress!==null && <div className="mt-6 rounded-2xl border border-indigo-400/20 bg-indigo-500/[0.06] p-4" aria-live="polite">
+                <div className="flex items-center justify-between gap-3 text-xs text-indigo-100">
+                  <span>{renderPhase||'Preparing renderer…'}</span><span className="font-mono">{Math.round(renderProgress)}%</span>
+                </div>
+                <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-black/50">
+                  <div role="progressbar" aria-label="MP4 render progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(renderProgress)}
+                    className="h-full rounded-full bg-indigo-400 shadow-[0_0_15px_rgba(129,140,248,0.75)] transition-[width] duration-300"
+                    style={{width:renderProgress+'%'}}/>
+                </div>
               </div>}
-              {(unmatched > 0 || unvoiced > 0) && <p className="mt-3 text-xs text-amber-300">To export, first provide a visual and a narration track for every scene. Return to the Timeline or Voiceover tab to finish missing scenes.</p>}
-            </> : <p className="text-slate-400">Create your scene plan to unlock video preview and export.</p>}
-          </Section>          </div>}
+              {lastExport && <div className="mt-6 rounded-2xl border border-emerald-400/25 bg-emerald-500/[0.06] p-5" role="status">
+                <h3 className="text-lg font-semibold text-emerald-200">Final MP4 Ready</h3>
+                <p className="mt-1 text-xs text-slate-300">Rendered {lastExport.resolution} · {new Date(lastExport.timestamp).toLocaleString()}</p>
+                <video src={lastExport.url} controls playsInline preload="metadata" className="mt-4 aspect-video w-full max-w-2xl rounded-xl bg-black" aria-label="Rendered final MP4 preview"/>
+                <div className="mt-4 flex flex-wrap items-center gap-4">
+                  <a href={lastExport.url} download={lastExport.filename} className="liquid-btn-primary inline-flex px-5 py-3 text-sm">Download MP4</a>
+                  <span className="break-all font-mono text-xs text-slate-400">public/projects/{projectSlug}/exports/{lastExport.filename}</span>
+                </div>
+              </div>}
+            </section>
+          </div>}
         </div>
         {activeTab > 1 && activeTab < 6 && <div className="mt-6 flex justify-end">
           <button type="button" disabled={busy} onClick={() => setActiveTab((activeTab+1) as StudioTab)}
