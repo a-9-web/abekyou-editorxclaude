@@ -79,6 +79,7 @@ function Section({ number, title, description, children }: { number: string; tit
 export default function StudioPage() {
   const [title, setTitle] = useState('My YouTube Story');
   const [projectSlug,setProjectSlug] = useState('');
+  const [projectChoices,setProjectChoices] = useState<Array<{slug:string;title:string}>>([]);
   const saveQueueRef = useRef<ReturnType<typeof createProjectSaveQueue> | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestProjectStateRef = useRef<Record<string,unknown>>({});
@@ -205,6 +206,16 @@ export default function StudioPage() {
     saveTimerRef.current=setTimeout(()=>{void flushProject().catch(()=>{});},650);
     return()=>{if(saveTimerRef.current)clearTimeout(saveTimerRef.current);};
   },[hydrated,projectSlug,projectSnapshot,flushProject]);
+  useEffect(()=>{
+    if(!hydrated || !projectSlug)return;
+    let live=true;
+    void fetch('/api/studio/projects',{cache:'no-store'})
+      .then(r=>r.json())
+      .then(result=>{if(live && Array.isArray(result.projects))
+        setProjectChoices(result.projects.map((p:{slug:string;title:string})=>({slug:p.slug,title:p.title})));})
+      .catch(()=>{ /* project still works when library listing is unavailable */ });
+    return()=>{live=false;};
+  },[hydrated,projectSlug]);
   const navigateToProject=async(slug?:string)=>{
     if(busy)return;
     try {
@@ -705,7 +716,10 @@ export default function StudioPage() {
         title={title}
         wordCount={wordCount}
         sceneCount={scenes.length}
-        busy={busy || !hydrated}
+        busy={busy || !hydrated || saveState === 'saving' || saveState === 'error'}
+        projectSlug={projectSlug}
+        projectChoices={projectChoices}
+        onNavigateProject={navigateToProject}
         onTabChange={setActiveTab}
         onTitleChange={next => { setTitle(next); setApproved(false); }}
         onReset={resetProject}
