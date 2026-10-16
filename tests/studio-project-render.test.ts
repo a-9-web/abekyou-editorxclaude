@@ -41,7 +41,7 @@ describe('Step 6 — project-scoped MP4 rendering',()=>{
     expect(response.status).toBe(200);
     const stream=await events(response);
     expect(stream.some(event=>event.type==='progress')).toBe(true);
-    const done=stream.findLast(event=>event.type==='done');
+    const done=stream.find(event=>event.type==='done');
     expect(done).toMatchObject({videoUrl:'/projects/'+a.slug+'/exports/final_'+a.slug+'_1080p.mp4',
       filename:'final_'+a.slug+'_1080p.mp4'});
     const output=studioExportTarget(a.slug,'1080p');
