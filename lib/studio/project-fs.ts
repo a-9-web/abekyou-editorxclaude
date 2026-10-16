@@ -29,6 +29,8 @@ const ALLOWED_FIELDS = new Set([
   'subtitleSettings', 'subtitleAccentColor', 'exportResolution',
   'voice', 'voiceEngine', 'kokoroVoice', 'geminiVoiceModel', 'geminiVoiceName',
   'geminiVoiceStyle', 'directorJson', 'directionMode', 'assetPrompt', 'proPrompt', 'lastExport',
+  'visionMatches', 'visionDirection', 'lastAppliedVision', 'directionReport',
+  'voiceSampleUrl', 'geminiVoiceSampleUrl', 'voiceTestText', 'customBatchInput',
 ]);
 const PROJECT_RE = /^[a-z0-9](?:[a-z0-9-]{0,58}[a-z0-9])?$/;
 const tempName = (name: string) => name + '.' + randomBytes(6).toString('hex') + '.tmp';
