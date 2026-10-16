@@ -31,6 +31,7 @@ export interface DirectionReviewResult {
   matches: VisualSuggestion[];
   direction: VisionDirection;
   findings: DirectionFinding[];
+  transitionFixes?: Array<{ sceneIndex: number; reason: string }>;
   model?: string;
   cached?: boolean;
 }
