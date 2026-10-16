@@ -412,6 +412,22 @@
           "type": "string",
           "pattern": "^#[0-9a-fA-F]{6}$",
           "description": "Optional active-word foreground color for word-aligned subtitles."
+        },
+        "channelPreset": {
+          "type": "string",
+          "enum": [
+            "highlight",
+            "documentary",
+            "pop-box",
+            "impact"
+          ],
+          "description": "Stable channel caption preset selection for preview and MP4"
+        },
+        "boxOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Independent background/pill alpha for channel captions"
         }
       }
     }
