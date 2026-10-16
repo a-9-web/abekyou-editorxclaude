@@ -17,7 +17,8 @@ export async function POST(request:NextRequest,{params}:Context) {
   const kind=['assets','audio','exports'].includes(String(body.kind)) ? body.kind as 'assets'|'audio'|'exports' : undefined;
   try {
     await readProject(slug);
-    const media=await adoptMedia(slug,body.url,kind);
+    const filename=typeof body.filename==='string'?body.filename:undefined;
+    const media=await adoptMedia(slug,body.url,kind,filename);
     return NextResponse.json(media,{headers:{'Cache-Control':'no-store'}});
   } catch(err) {
     return err instanceof ProjectStorageError
