@@ -47,6 +47,11 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData();
     const file = formData.get('file');
     const rawSlug = formData.get('projectSlug');
+    const requestedKind = formData.get('projectKind');
+    if (requestedKind !== null && requestedKind !== 'assets' && requestedKind !== 'audio')
+      return NextResponse.json({error:'Invalid project media category.'},{status:400});
+    if (requestedKind !== null && rawSlug === null)
+      return NextResponse.json({error:'Project media category requires a project ID.'},{status:400});
     if (rawSlug !== null && (typeof rawSlug !== 'string' || !rawSlug))
       return NextResponse.json({error:'Invalid project ID.'},{status:400});
     let projectSlug: string | null = null;
@@ -77,6 +82,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (projectSlug && requestedKind !== null) {
+      const detectedGroup = subdir === 'audio' ? 'audio' : 'assets';
+      if (requestedKind !== detectedGroup)
+        return NextResponse.json({error:'File content does not match the requested project media category.'},{status:415});
+    }
     // The extension is derived from the *detected* kind, never from file.name.
     // Everything under public/ is served same-origin, so honouring a client
     // extension would let `pwn.html` (prefixed with two MPEG sync bytes to pass
