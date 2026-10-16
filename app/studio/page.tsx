@@ -257,11 +257,13 @@ export default function StudioPage() {
   }), [title, script, visualStyle, customStyle, batchSize, assets, scenes]);
   const assetPrompt = useMemo(() => buildAssetGenerationPrompt(promptOptions), [promptOptions]);
   const proPrompt = useMemo(() => buildProDirectionPrompt(promptOptions), [promptOptions]);
+  latestProjectStateRef.current={...projectSnapshot,assetPrompt,proPrompt};
 
   const resetProject = () => {
     if (busy) return;
     if (!window.confirm('Reset this Studio project? This removes the saved script, scene plan, image assignments, voices, captions, music and preview from Studio. You cannot undo this action. Uploaded media files on disk will not be deleted by this reset. Optional retention cleanup applies only if configured.')) return;
-    try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* some browsers block storage */ }
+    // Clear ONLY this project's persisted state. Other project folders and
+    // independently saved channel defaults remain untouched.
     useAppStore.getState().reset();
     setTitle('My YouTube Story');
     setActiveTab(1);
@@ -373,7 +375,7 @@ export default function StudioPage() {
       const next: StudioAsset[] = [];
       for (let i = 0; i < expanded.length; i++) {
         setStatus('Uploading visual ' + (i + 1) + ' of ' + expanded.length + '…');
-        const result = await uploadFile(expanded[i]);
+        const result = await uploadProjectMedia(projectSlug,expanded[i],'assets');
         next.push({ name: expanded[i].name, url: result.url });
       }
       setVisionMatches([]);
@@ -492,7 +494,7 @@ export default function StudioPage() {
     }
     setBusy(true); setApproved(false); setError('');
     try {
-      const uploaded = await uploadFile(file);
+      const uploaded = await uploadProjectMedia(projectSlug,file,'assets');
       const resolved = resolvePendingAsset(scenes, assets, sceneId, slotId, { name: file.name, url: uploaded.url });
       setAssets(resolved.assets);
       setScenes(resolved.scenes);
@@ -510,7 +512,7 @@ export default function StudioPage() {
     try {
       const next: StudioAsset[] = [];
       for (const file of Array.from(incoming)) {
-        const result = await uploadFile(file);
+        const result = await uploadProjectMedia(projectSlug,file,'audio');
         next.push({ name: file.name, url: result.url });
       }
       if (kind === 'bgm') setBgmUrl(next[0]?.url || '');
@@ -523,7 +525,7 @@ export default function StudioPage() {
     if (!file || busy) return;
     setBusy(true); setApproved(false); setError('');
     try {
-      const { url } = await uploadFile(file);
+      const { url } = await uploadProjectMedia(projectSlug,file,'audio');
       const measured = await mediaDuration(url);
       setScene(index, { audioUrl: url, duration: durationForNarrationFile(measured) });
       setStatus('Narration imported and scene ' + (index + 1) + ' synchronized.');
@@ -589,7 +591,7 @@ export default function StudioPage() {
     const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.url) throw new Error(String(data.error || 'Voice synthesis failed (HTTP ' + response.status + ')'));
     return {
-      url: data.url,
+      url: (await adoptProjectMedia(projectSlug,data.url,'audio')).url,
       durationSeconds: typeof data.durationSeconds === 'number' && Number.isFinite(data.durationSeconds)
         ? data.durationSeconds : await mediaDuration(data.url),
       words: data.words, wordTimingStatus: data.wordTimingStatus,
@@ -682,6 +684,8 @@ export default function StudioPage() {
         }
       }
       if (!output) throw new Error('Render completed without MP4 output.');
+      const permanent=await adoptProjectMedia(projectSlug,output,'exports');
+      output=permanent.url;filename=permanent.filename;
       setLastExport({url: output, filename});
       const link = document.createElement('a');
       link.href = output; link.download = filename;
