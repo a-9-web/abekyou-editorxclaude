@@ -1,8 +1,10 @@
+// @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import {
   CHANNEL_SUBTITLE_PRESETS, DEFAULT_CHANNEL_SUBTITLES,
   normalizeChannelSubtitles, applyChannelSubtitleSettings,
-  contrastOnAccent, rgbaFromHex, CHANNEL_SUBTITLE_DEFAULT_KEY,
+  contrastOnAccent, rgbaFromHex, CHANNEL_SUBTITLE_DEFAULT_KEY, readChannelSubtitleDefault,
+  saveChannelSubtitleDefault,
 } from '@/lib/subtitlePresets';
 import { calculateStudioApproval } from '@/lib/studio/approval-checklist';
 import { draftFromScript, sceneToClips } from '@/lib/studio/plan';
@@ -57,10 +59,14 @@ describe('Phase 2 Stage 4 — channel caption presets', () => {
   it('round-trips saved channel defaults in real browser storage shape', () => {
     const channel = {...DEFAULT_CHANNEL_SUBTITLES,preset:'pop-box' as const,
       accentColor:'#10ff10',baseColor:'#fafafa',fontSize:7,boxOpacity:.55};
-    const storage=new Map<string,string>();
-    storage.set(CHANNEL_SUBTITLE_DEFAULT_KEY, JSON.stringify(channel));
-    const restored=normalizeChannelSubtitles(JSON.parse(storage.get(CHANNEL_SUBTITLE_DEFAULT_KEY)!));
+    localStorage.clear();
+    saveChannelSubtitleDefault(localStorage,channel);
+    expect(JSON.parse(localStorage.getItem(CHANNEL_SUBTITLE_DEFAULT_KEY)!)).toMatchObject(channel);
+    const restored=readChannelSubtitleDefault(localStorage);
     expect(restored).toEqual(channel);
+    localStorage.setItem(CHANNEL_SUBTITLE_DEFAULT_KEY,'not json');
+    expect(readChannelSubtitleDefault(localStorage)).toBeNull();
+    localStorage.clear();
     expect(DEFAULT_CHANNEL_SUBTITLES.preset).toBe('highlight');
   });
 });
