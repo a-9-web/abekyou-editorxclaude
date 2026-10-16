@@ -257,3 +257,54 @@ checklist changes when media files/slots are added or removed; export
 one small 720p and one 1080p MP4 and verify playable audio/video and
 caption appearance. Automated jsdom tests assert fixed-width markup,
 not pixel-perfect browser font measurements.
+
+
+## Standalone Studio Rebuild — Step 1 (UI-only)
+
+The root \`/\` route now redirects to \`/studio\` server-side. The classic
+uploader and optional advanced-editor links were removed from the Studio
+navigation; historical \`/video-edit\` internal code remains intact for saved
+draft compatibility. No render, upload, voice or Remotion implementation
+was modified.
+
+A static, low-motion "liquid glass" theme lives in \`app/globals.css\`:
+obsidian canvas with TWO fixed radial gradients, blurred nav/main panel
+surfaces, unblurred lightweight asset cards and no animated blur mesh.
+
+Six sticky pipeline tabs in actual execution order:
+  1. Script & Style
+  2. Assets
+  3. Direction
+  4. Voiceover
+  5. Timeline & Subtitles
+  6. Preview & Export
+
+Click any step in the nav, or navigate with ArrowLeft/ArrowRight/Home/End
+when the tab bar is focused. Completed steps show emerald checkmarks;
+the active tab shows an indigo glow; incomplete steps are muted.
+\`activeTab\` is saved inside \`abekyo.studio.draft.v1\` AFTER hydration,
+and reset with the project. No stage is hard-blocked by navigation.
+Only the active tab contents are mounted, including the video preview.
+
+Step 1 has full-script input, editable project title, live word/character
+counts, narration-time estimate at 150 WPM, visual style and batch
+selection (including any positive integer through 1000), and a
+Save & Continue button. Automatic draft splitting was moved out of
+Step 1 and into Step 3 Direction. Previous audio records remain subject
+to the same existing manual plan-approval guards.
+
+Windows acceptance:
+  git pull --ff-only
+  npm run test
+  npm run build
+  npm run dev
+
+Load http://localhost:3000 and confirm that /studio opens directly.
+Paste a script, change style/batch, use the nav to visit every tab and
+confirm all original controls still appear. Refresh on Step 4 and
+ensure Step 4 remains active. Confirm completed status dots update
+when scenes, visuals and voiceovers are added. Reset (after confirmation)
+and check the tab resets to 1 without erasing separately saved channel
+caption defaults. The styling has not been benchmarked on the target
+Intel integrated GPU; inspect real-browser frame rate before calling
+the 60 FPS scrolling objective verified.
