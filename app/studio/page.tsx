@@ -167,6 +167,14 @@ export default function StudioPage() {
         if(data.exportResolution==='720p'||data.exportResolution==='1080p')setExportResolution(data.exportResolution);
         if(typeof data.bgmVolume==='number'&&Number.isFinite(data.bgmVolume))setBgmVolume(Math.max(0,Math.min(1,data.bgmVolume)));
         if(typeof data.directorJson==='string')setDirectorJson(data.directorJson);
+        if(Array.isArray(data.visionMatches))setVisionMatches(data.visionMatches as VisualSuggestion[]);
+        if(data.visionDirection&&typeof data.visionDirection==='object')setVisionDirection(data.visionDirection as VisionDirection);
+        if(Array.isArray(data.lastAppliedVision))setLastAppliedVision(data.lastAppliedVision as AppliedVisualPlan['details']);
+        if(data.directionReport&&typeof data.directionReport==='object')setDirectionReport(data.directionReport as DirectionReviewResult);
+        if(typeof data.customBatchInput==='string')setCustomBatchInput(data.customBatchInput);
+        if(typeof data.voiceSampleUrl==='string')setVoiceSampleUrl(data.voiceSampleUrl);
+        if(typeof data.geminiVoiceSampleUrl==='string')setGeminiVoiceSampleUrl(data.geminiVoiceSampleUrl);
+        if(typeof data.voiceTestText==='string')setVoiceTestText(data.voiceTestText);
         if(data.directionMode==='reviewer'||data.directionMode==='generator')setDirectionMode(data.directionMode);
         if(data.lastExport && typeof data.lastExport==='object' &&
           typeof (data.lastExport as {url?:unknown}).url==='string' &&
@@ -186,11 +194,15 @@ export default function StudioPage() {
     sfxLibrary,bgmUrl,bgmVolume,voice,voiceEngine,kokoroVoice,
     geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
     subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,
-    directorJson,directionMode,lastExport,assetPrompt:undefined,proPrompt:undefined,
+    directorJson,directionMode,directionReport,visionMatches,visionDirection,lastAppliedVision,
+    voiceSampleUrl,geminiVoiceSampleUrl,voiceTestText,customBatchInput,
+    lastExport,assetPrompt:undefined,proPrompt:undefined,
   }),[title,activeTab,visualStyle,customStyle,batchSize,script,scenes,assets,
     sfxLibrary,bgmUrl,bgmVolume,voice,voiceEngine,kokoroVoice,
     geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
-    subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,directorJson,directionMode,lastExport]);
+    subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,directorJson,directionMode,
+    directionReport,visionMatches,visionDirection,lastAppliedVision,
+    voiceSampleUrl,geminiVoiceSampleUrl,voiceTestText,customBatchInput,lastExport]);
   // Prompt sidecars are set below, after memoized prompt generation.
   const flushProject=useCallback(async()=>{
     if(!hydrated||!projectSlug||!saveQueueRef.current)return;
