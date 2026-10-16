@@ -307,6 +307,12 @@ export function validateProject(input: unknown): ValidationResult {
           (typeof sub.accentColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(sub.accentColor))) {
         err(at('accentColor'), 'accentColor must be a six-digit hex RGB color');
       }
+      if (sub.channelPreset !== undefined && !['highlight','documentary','pop-box','impact'].includes(String(sub.channelPreset))) {
+        err(at('channelPreset'), 'channelPreset must be a supported channel caption style');
+      }
+      if (sub.boxOpacity !== undefined && (!isFiniteNumber(sub.boxOpacity) || sub.boxOpacity < 0 || sub.boxOpacity > 1)) {
+        err(at('boxOpacity'), 'boxOpacity must be a number between 0 and 1');
+      }
       if (sub.wordTimings !== undefined) {
         if (!Array.isArray(sub.wordTimings) || sub.wordTimings.length < 1 || sub.wordTimings.length > 100) {
           err(at('wordTimings'), 'wordTimings must contain 1–100 word intervals');
