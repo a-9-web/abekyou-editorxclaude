@@ -63,7 +63,7 @@ describe('Phase 2 Stage 2 — dual-mode vision endpoint integration', () => {
       transitionFixes: [{sceneIndex:0,reason:'Micro-actions should use no transition.'}],
     })), {status:200,headers:{'content-type':'application/json'}}));
     const response = await call({
-      mode:'reviewer',script,plan,scenes:plan.scenes,assets,sheets,style:'stickman',
+      mode:'reviewer',script,plan,scenes:plan.scenes,assets,sheets,style:'stickman',batchSize:22,
     });
     expect(response.status).toBe(200);
     const result=await response.json();
@@ -77,6 +77,7 @@ describe('Phase 2 Stage 2 — dual-mode vision endpoint integration', () => {
     const req=JSON.parse(provider.mock.calls[0][1].body);
     expect(req.contents[0].parts.some((part: {inline_data?:unknown}) => Boolean(part.inline_data))).toBe(true);
     expect(req.contents[0].parts[0].text).toContain('REVIEWER');
+    expect(req.contents[0].parts[0].text).toContain('22 generated images');
     expect(req.contents[0].parts[0].text).toContain(script);
   });
 
