@@ -20,7 +20,7 @@ describe('Rebuild Step 5 — integrated zero-shift caption studio',()=>{
   it('style changes preserve identical acoustic word boundaries',()=>{
     const words=[{word:'Every',startMs:0,endMs:600},{word:'word',startMs:600,endMs:1200}];
     const source={id:'sandbox',text:'Every word',startTime:0,endTime:2,
-      fontSize:4,color:'#ffffff',wordTimings:words};
+      fontSize:4,color:'#ffffff',position:'bottom' as const,align:'center' as const,wordTimings:words};
     for(const preset of ['highlight','documentary','pop-box','impact'] as const){
       const result=applyChannelSubtitleSettings([source],{...DEFAULT_CHANNEL_SUBTITLES,preset})[0];
       expect(result.wordTimings).toBe(words);
