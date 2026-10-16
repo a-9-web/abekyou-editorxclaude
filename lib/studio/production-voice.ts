@@ -89,6 +89,14 @@ export function applyNarrationResult(scene: StudioScene, result: NarrationRespon
   };
 }
 
+/** Update a single recorded scene without mutating the surrounding timeline. */
+export function applySingleSceneNarration(
+  scenes: StudioScene[], index: number, response: NarrationResponse,
+): StudioScene[] {
+  if (!Number.isInteger(index) || index < 0 || index >= scenes.length) throw new Error('Invalid narration scene.');
+  return scenes.map((scene,position) => position===index ? applyNarrationResult(scene,response) : scene);
+}
+
 export function voiceRouteForEngine(engine: VoiceEngine) {
   return engine === 'gemini' ? '/api/studio/voice-gemini-production' :
     engine === 'kokoro' ? '/api/studio/voice-kokoro' : '/api/studio/voice';
