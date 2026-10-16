@@ -246,3 +246,22 @@ export function applyChannelSubtitleSettings(
       ? rgbaFromHex('#111827',safe.boxOpacity) : 'transparent',
   }));
 }
+
+
+/** Separate cross-project channel defaults from the current Studio project's draft. */
+export function saveChannelSubtitleDefault(
+  storage: Pick<Storage, 'setItem'>,
+  settings: ChannelSubtitleSettings,
+): void {
+  storage.setItem(CHANNEL_SUBTITLE_DEFAULT_KEY, JSON.stringify(normalizeChannelSubtitles(settings)));
+}
+export function readChannelSubtitleDefault(
+  storage: Pick<Storage, 'getItem'>,
+): ChannelSubtitleSettings | null {
+  try {
+    const raw = storage.getItem(CHANNEL_SUBTITLE_DEFAULT_KEY);
+    return raw ? normalizeChannelSubtitles(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
