@@ -226,7 +226,8 @@ export default function StudioPage() {
         if (!window.confirm('Importing an AI scene plan replaces the current scene narration and its voice files. Continue?')) return;
       }
       setTitle(plan.title); setScenes(plan.scenes); setSubtitleOverrides(null); setApproved(false); setError('');
-      setStatus('AI Director plan imported: ' + plan.scenes.length + ' scenes. Add visuals and generate narration.');
+      setDirectionReport(null);
+    setStatus('AI Director plan imported: ' + plan.scenes.length + ' scenes. Add visuals and generate narration.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
 
@@ -236,6 +237,7 @@ export default function StudioPage() {
     const [item] = next.splice(from, 1);
     next.splice(to, 0, item);
     setAssets(next);
+    setDirectionReport(null);
     // AI-reviewed explicit image URLs are stable across asset reordering.
     // Keep their visualIndex coherent with the actual asset order.
     setScenes(current => reconcilePendingAssetIndices(current.map(scene => scene.imageUrl
@@ -248,6 +250,7 @@ export default function StudioPage() {
   };
 
   const removeAsset = (index: number) => {
+    setDirectionReport(null);
     setVisionMatches([]);
     setLastAppliedVision([]);
     setAssets(current => current.filter((_, i) => i !== index));
@@ -271,6 +274,7 @@ export default function StudioPage() {
 
   const addVisuals = async (incoming: FileList | null) => {
     if (!incoming?.length || busy) return;
+    setDirectionReport(null);
     setBusy(true); setApproved(false); setError('');
     try {
       const expanded = await expandVisualFiles(Array.from(incoming), setStatus);
@@ -287,49 +291,6 @@ export default function StudioPage() {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
-  const analyzeVisuals = async () => {
-    if (busy || !assets.length || !scenes.length) return;
-    setBusy(true); setError(''); setVisionMatches([]); setVisionDirection({ cues: [], needs: [], cuts: [] }); setApproved(false);
-    try {
-      if (assets.length > 40) throw new Error('Gemini analysis supports up to 40 images at once. Analyze smaller batches.');
-      const sheets = await makeContactSheets(assets, setStatus);
-      setStatus('Analyzing ' + assets.length + ' assets using ' + sheets.length + ' compact contact sheet(s)…');
-      const response = await fetch('/api/studio/analyze-visuals', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          style: styleDescription,
-          scenes: scenes.map(s => ({ title: s.title, narration: s.narration, visualPrompt: s.visualPrompt, duration: s.duration })),
-          assets: assets.map((asset, index) => ({ index, name: asset.name })),
-          sheets,
-        }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || 'Visual analysis failed.');
-      setVisionMatches(result.matches as VisualSuggestion[]);
-      setVisionDirection({ cues: (result.cues || []) as VisionDirection['cues'], needs: (result.needs || []) as VisionDirection['needs'], cuts: (result.cuts || []) as VisionDirection['cuts'] });
-      setStatus((result.cached ? 'Cached analysis reused. ' : '') + 'Director suggested ' +
-        result.matches.length + ' image matches, ' + (result.cues?.length || 0) +
-        ' visual actions, ' + (result.needs?.length || 0) + ' missing-asset requests and ' + (result.cuts?.length || 0) + ' suggested boundaries.');
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
-  };
-
-  const applyVisionMatches = () => {
-    const result = applyVisualSuggestions(scenes, assets, visionMatches);
-    if (!result.assigned && !visionDirection.cues.length) {
-      setError('No usable image matches or animation cues returned. Review results or match manually.');
-      return;
-    }
-    setScenes(applyVisualCues(result.scenes, visionDirection.cues));
-    setLastAppliedVision(result.details);
-    setApproved(false);
-    setError('');
-    setStatus('AI direction applied: ' + result.changed + ' image changes, ' +
-      visionDirection.cues.length + ' timed visual actions, ' + visionDirection.needs.length +
-      ' proposed assets or variations. Review the scene preview before exporting.');
-    setVisionMatches([]);
-  };
-
   const runDirectionEngine = async () => {
     if (busy) return;
     setDirectionWarning('');
@@ -666,7 +627,7 @@ export default function StudioPage() {
                 <label className="mb-2 block text-sm text-slate-300" htmlFor="studio-project-title">Project title</label>
                 <input id="studio-project-title" value={title} onChange={e => { setTitle(e.target.value); setApproved(false); }} maxLength={150} className="mb-4 w-full rounded-xl border border-white/15 bg-black/30 p-3 text-white" />
                 <label className="mb-2 block text-sm text-slate-300" htmlFor="studio-script">Full narration script</label>
-                <textarea id="studio-script" value={script} onChange={e => { setScript(e.target.value); setApproved(false); }} rows={11} maxLength={50000} placeholder="Paste the whole YouTube script here. Asset and direction prompts update automatically…" className="w-full rounded-xl border border-white/15 bg-black/30 p-4 leading-relaxed text-white" />
+                <textarea id="studio-script" value={script} onChange={e => { setScript(e.target.value); setDirectionReport(null); setApproved(false); }} rows={11} maxLength={50000} placeholder="Paste the whole YouTube script here. Asset and direction prompts update automatically…" className="w-full rounded-xl border border-white/15 bg-black/30 p-4 leading-relaxed text-white" />
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                   <span className="text-xs text-slate-400">{script.trim().split(/\s+/).filter(Boolean).length} words · Original narration stays editable</span>
                   <button disabled={!script.trim() || busy} onClick={createDraft} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold disabled:opacity-40">Create automatic draft scenes</button>
@@ -844,7 +805,11 @@ export default function StudioPage() {
               </details>
             </div>
             <label className="mb-2 block text-sm text-slate-200" htmlFor="studio-director-json">Final director JSON from ChatGPT/Gemini</label>
-            <textarea id="studio-director-json" value={directorJson} onChange={e => setDirectorJson(e.target.value)} rows={6}
+            <textarea id="studio-director-json" value={directorJson} onChange={e => {
+                setDirectorJson(e.target.value);
+                setDirectionReport(null);
+                setDirectionWarning('');
+              }} rows={6}
               placeholder='Paste the complete director JSON response: {"title":"...","scenes":[...]}'
               className="w-full rounded-xl border border-white/15 bg-black/30 p-3 font-mono text-xs text-white" />
             <div className="mt-3 mb-5 flex flex-wrap gap-3">
