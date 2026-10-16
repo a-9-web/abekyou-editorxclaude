@@ -75,6 +75,9 @@ export interface Subtitle {
   /** Exact absolute VIDEO-timeline word timestamps in milliseconds (optional). */
   wordTimings?: WordTiming[];
   accentColor?: string; // Channel's active spoken word color; only applied with valid timings
+  channelPreset?: 'highlight' | 'documentary' | 'pop-box' | 'impact';
+  /** Channel caption background/box opacity; kept separate from entire subtitle opacity. */
+  boxOpacity?: number;
   position: 'top' | 'center' | 'bottom'; // 位置（後方互換性のため残す）
   fontSize: number; // フォントサイズ（プレビュー高さに対するパーセンテージ、例：5 = 5%）
   fontSizePercent?: number; // フォントサイズ（プレビュー高さに対するパーセンテージ、優先度: fontSizePercent > fontSize）
