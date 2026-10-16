@@ -168,7 +168,7 @@ const validTab=(v: unknown) => Number.isInteger(v) && Number(v)>=1 && Number(v)<
 /** Move legacy shared URLs into this project's copy. No user-controlled
  * absolute paths, symlinks or arbitrary remote URLs may be imported. */
 export async function adoptMedia(slug: string, url: string, kind?: 'assets'|'audio'|'exports', desiredFilename?: string) {
-  if (desiredFilename && (!/^scene-\\d{2,3}-(?:kokoro|gemini|edge)\\.(?:wav|mp3)$/.test(desiredFilename) || kind !== 'audio'))
+  if (desiredFilename && (!/^scene-\d{2,3}-(?:kokoro|gemini|edge)\.(?:wav|mp3)$/.test(desiredFilename) || kind !== 'audio'))
     throw new ProjectStorageError('Invalid scene audio filename.');
   safeProjectSlug(slug);
   if (typeof url!=='string') throw new ProjectStorageError('Invalid media URL.');
