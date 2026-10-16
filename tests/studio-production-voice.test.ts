@@ -47,7 +47,7 @@ describe('Stage 3 — production voice metadata and PCM WAV extraction', () => {
       id:'stable-id',visualIndex:3,imageUrl:'/uploads/image/bg.png',
       transition:'slideLeft',effect:'zoom',visualPrompt:'Locked style and subject',
       visualCues:rich.visualCues,pendingAssets:rich.pendingAssets,
-      audioUrl:'/uploads/audio/gemini-production-sample.wav',duration:5,
+      audioUrl:'/uploads/audio/gemini-production-sample.wav',duration:4.75, audioStartTime:0, narrationPlaybackRate:1,
       wordTimingSource:'estimated',
     });
     expect(result.wordTimings).toHaveLength(2);
