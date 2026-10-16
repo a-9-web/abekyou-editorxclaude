@@ -1,8 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import Link from 'next/link';
 import { Player } from '@remotion/player';
 import { ProductVideo } from '@/src/ProductVideo';
 import { computeTotalFrames } from '@/src/timeline';
@@ -13,6 +11,9 @@ import { CHANNEL_SUBTITLE_PRESETS, DEFAULT_CHANNEL_SUBTITLES,
   saveChannelSubtitleDefault, type ChannelSubtitleSettings } from '@/lib/subtitlePresets';
 import { calculateStudioApproval } from '@/lib/studio/approval-checklist';
 import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
+import { StudioPipelineNav } from '@/components/studio/StudioPipelineNav';
+import { STUDIO_STEPS, normalizeStudioTab, studioStepCompletion, studioSpeakingTime, studioWordCount,
+  type StudioTab } from '@/lib/studio/navigation';
 import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
 import { applyNarrationResult, voiceRouteForEngine, KOKORO_VOICES,
   type VoiceEngine, type KokoroVoice, type NarrationResponse } from '@/lib/studio/production-voice';
@@ -75,9 +76,8 @@ function Section({ number, title, description, children }: { number: string; tit
 
 
 export default function StudioPage() {
-  const router = useRouter();
-  const store = useAppStore();
   const [title, setTitle] = useState('My YouTube Story');
+  const [activeTab, setActiveTab] = useState<StudioTab>(1);
   const [visualStyle, setVisualStyle] = useState('stickman');
   const [customStyle, setCustomStyle] = useState('');
   const [batchSize, setBatchSize] = useState<SceneBatchSize>(20);
@@ -127,6 +127,7 @@ export default function StudioPage() {
       if (!saved) return;
       const data = JSON.parse(saved) as Record<string, unknown>;
       if (typeof data.title === 'string') setTitle(data.title);
+      if (data.activeTab !== undefined) setActiveTab(normalizeStudioTab(data.activeTab));
       if (['gemini', 'kokoro', 'edge'].includes(String(data.voiceEngine))) setVoiceEngine(data.voiceEngine as VoiceEngine);
       if (typeof data.voice === 'string' && VOICES.some(([id]) => id === data.voice)) setVoice(data.voice);
       if (KOKORO_VOICES.includes(data.kokoroVoice as KokoroVoice)) setKokoroVoice(data.kokoroVoice as KokoroVoice);
@@ -159,11 +160,11 @@ export default function StudioPage() {
     // Never overwrite a saved project with React's initial empty state before hydration.
     // This matters especially in Next.js development Strict Mode.
     if (!hydrated) return;
-    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume,
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ activeTab, title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume,
       voice, voiceEngine, kokoroVoice, geminiVoiceModel, geminiVoiceName, geminiVoiceStyle,
       subtitleAccentColor, subtitleSettings, exportResolution, subtitleOverrides })); }
     catch { /* quota/private browsing: the in-memory project still works */ }
-  }, [hydrated, title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume,
+  }, [hydrated, activeTab, title, visualStyle, customStyle, batchSize, script, scenes, assets, sfxLibrary, bgmUrl, bgmVolume,
     voice, voiceEngine, kokoroVoice, geminiVoiceModel, geminiVoiceName, geminiVoiceStyle,
     subtitleAccentColor, subtitleSettings, exportResolution, subtitleOverrides]);
 
@@ -195,6 +196,12 @@ export default function StudioPage() {
   const unvoiced = clips.filter(c => !c.audioUrl).length;
   const missingSfx = preparedScenes.filter(s => s.sfx && !s.sfxUrl).length;
   const seconds = clips.reduce((sum, clip) => sum + clip.duration, 0);
+  const wordCount = useMemo(() => studioWordCount(script), [script]);
+  const stepCompletion = useMemo(() => studioStepCompletion({
+    script, assetCount: assets.length, sceneCount: scenes.length,
+    voicedScenes: scenes.filter(scene => !!scene.audioUrl).length,
+    matchedScenes: approvalChecklist.matchedScenes, hasSubtitles: subtitles.length > 0, approved,
+  }), [script, assets.length, scenes, approvalChecklist.matchedScenes, subtitles.length, approved]);
   const approvalChecklist = useMemo(() => calculateStudioApproval(preparedScenes, clips, assets), [preparedScenes, clips, assets]);
   const styleDescription = visualStyle === 'custom' ? customStyle.trim() || 'user-defined style' : visualStyle;
   const promptOptions = useMemo<PromptBuildInput>(() => ({
@@ -212,6 +219,7 @@ export default function StudioPage() {
     try { window.localStorage.removeItem(STORAGE_KEY); } catch { /* some browsers block storage */ }
     useAppStore.getState().reset();
     setTitle('My YouTube Story');
+    setActiveTab(1);
     setVisualStyle('stickman');
     try {
       const currentDefault = readChannelSubtitleDefault(window.localStorage);
@@ -587,16 +595,6 @@ export default function StudioPage() {
       setStatus('Audio generation complete. Durations measured from audio; Edge alignment is exact, Gemini/Kokoro word timing is estimated.');
     } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
     finally { setBusy(false); }
-  };
-
-  const prepareEditor = () => {
-    store.setClips(clips);
-    store.setStudioSubtitles(subtitles);
-    store.setVideoUrl(null);
-    store.setProductData({ name: title, description: script.slice(0, 1000), images: assets.map(a => a.url), reviews: [] });
-    store.setBgmUrl(bgmUrl || null); store.setBgmVolume(bgmVolume);
-    store.setAudioEnabled(true); store.setVideoAspectRatio('16:9'); store.setVideoResolution('1080p');
-    router.push('/video-edit');
   };
 
   const exportVideo = async () => {
