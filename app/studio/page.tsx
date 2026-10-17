@@ -1140,14 +1140,215 @@ export default function StudioPage() {
           </div>}
 
           {activeTab === 3 && <div role="tabpanel" id="studio-step-panel-3" aria-labelledby="studio-step-tab-3" className="space-y-5">
-            <section className="liquid-glass-panel p-5 sm:p-7">
-              <p className="text-xs font-semibold uppercase tracking-widest text-indigo-300">Step 03 · Direction</p>
-              <h1 className="mt-2 text-3xl font-bold text-white">Direction Workspace</h1>
-              <p className="mt-2 text-sm text-slate-400">Choose one direction workflow. Review proposed changes before starting voiceover.</p>
-              {!scenes.length && <button type="button" disabled={!script.trim()||busy} onClick={createDraft}
-                className="mt-4 rounded-xl border border-white/20 px-4 py-3 text-sm text-white disabled:opacity-40">Quick Split Script into Draft Scenes (No AI)</button>}
+            <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Storyboard and voice command bar">
+              <p className="text-xs font-semibold uppercase tracking-widest text-violet-300">Stage 03 · CapCut AI Storyboard</p>
+              <h1 className="mt-2 text-2xl font-bold">Storyboard & Voice</h1>
+              <p className="mt-2 text-xs text-slate-400">Narration, visual beats, voice synthesis and subtitles in one workspace. Missing artwork is a safe placeholder.</p>
+              <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                <label className="text-xs text-slate-300">Voice persona
+                  <select aria-label="Saved voice persona" value={personaSelection} onChange={e=>loadVoicePersona(e.target.value)}
+                    className="studio-step-input mt-2 w-full p-3"><option value="">Select saved persona…</option>
+                    {voiceProfiles.map(p=><option key={p.name} value={p.name}>{p.name}</option>)}</select>
+                </label>
+                <label className="text-xs text-slate-300">Name voice profile
+                  <input aria-label="Voice profile name" value={personaName} maxLength={60} onChange={e=>setPersonaName(e.target.value)}
+                    className="studio-step-input mt-2 w-full p-3" placeholder="Warm documentary narrator"/>
+                </label>
+                <button type="button" onClick={saveVoicePersona} className="mt-auto rounded-xl border border-white/15 px-4 py-3 text-xs text-indigo-200">Save Voice Persona</button>
+                <button type="button" disabled={busy||!scenes.length} onClick={()=>void generateVoices()} className="liquid-btn-primary mt-auto px-4 py-3 text-sm">🎙 Generate All Voiceover</button>
+                <label className="text-xs text-slate-300">Subtitle preset
+                  <select aria-label="Storyboard subtitle style" value={subtitleSettings.preset}
+                    onChange={e=>{setSubtitleSettings(v=>normalizeChannelSubtitles({...v,preset:e.target.value}));setApproved(false);}}
+                    className="studio-step-input mt-2 w-full p-3">
+                    {CHANNEL_SUBTITLE_PRESETS.map(x=><option key={x.id} value={x.id}>{x.label}</option>)}</select>
+                </label>
+                <label className="flex items-center justify-between gap-2 text-xs text-slate-300">Active Word Color
+                  <input type="color" aria-label="Storyboard accent color" value={subtitleSettings.accentColor}
+                    onChange={e=>setSubtitleSettings(v=>({...v,accentColor:e.target.value}))}/></label>
+                <label className="flex items-center justify-between gap-2 text-xs text-slate-300">Text Color
+                  <input type="color" aria-label="Storyboard text color" value={subtitleSettings.baseColor}
+                    onChange={e=>setSubtitleSettings(v=>({...v,baseColor:e.target.value}))}/></label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" disabled={busy||!script.trim()} onClick={createDraft}
+                    className="rounded-xl border border-white/20 px-4 py-3 text-xs text-slate-200">Draft Beats From Script</button>
+                  <span className="text-xs text-slate-400">{scenes.length} beats · {scenes.filter(x=>x.audioUrl).length} voiced</span>
+                </div>
+              </div>
+              {audioProgress && <p role="status" className="mt-3 text-xs text-indigo-200">{audioProgress}</p>}
             </section>
-            <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="manual-direction-heading">
+            <section className="liquid-glass-panel min-w-0 p-5 sm:p-6" aria-label="Storyboard Assembly & Scene Director Deck">
+                <h2 className="text-xl font-semibold text-white">Storyboard Assembly & Scene Director Deck</h2>
+                <p className="mt-2 text-xs text-slate-400">Reorder, swap artwork, and refine cinematic direction. Recorded audio remains attached to its scene.</p>
+                {!scenes.length && <p className="mt-5 text-sm text-amber-200">Create a direction plan in Step 3 first.</p>}
+                <div className="mt-5 max-h-[1000px] space-y-4 overflow-y-auto pr-1">
+                  {scenes.map((scene,index)=>{
+                    const visual=scene.imageUrl||assets[scene.visualIndex??-1]?.url||'';
+                    const durationBefore=scenes.slice(0,index).reduce((n,item)=>n+item.duration,0);
+                    return <article key={scene.id+'-'+index} className="liquid-glass-card p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div><p className="text-xs font-semibold text-indigo-200">Scene {index+1} · {scene.title}</p>
+                          <p className="mt-1 text-xs text-slate-400">{scene.duration.toFixed(1)}s · {durationBefore.toFixed(1)}–{(durationBefore+scene.duration).toFixed(1)}s</p></div>
+                        <div className="flex gap-2">
+                          <button aria-label={'Move scene '+(index+1)+' earlier'} disabled={busy||index===0} onClick={()=>{setScenes(current=>{const next=[...current];[next[index-1],next[index]]=[next[index],next[index-1]];return next;});setApproved(false);setLastExport(null);}}
+                            className="rounded-lg border border-white/10 px-3 py-2 text-sm disabled:opacity-30">↑</button>
+                          <button aria-label={'Move scene '+(index+1)+' later'} disabled={busy||index===scenes.length-1} onClick={()=>{setScenes(current=>{const next=[...current];[next[index+1],next[index]]=[next[index],next[index+1]];return next;});setApproved(false);setLastExport(null);}}
+                            className="rounded-lg border border-white/10 px-3 py-2 text-sm disabled:opacity-30">↓</button>
+                        </div>
+                      </div>
+                      <div className="mt-4 flex flex-wrap gap-4">
+                        <div className="relative h-24 w-44 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black/25">
+                          {visual?<img src={visual} alt={scene.title} className="h-full w-full object-cover"/>:<label className="flex h-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-indigo-400/50 bg-indigo-500/10 px-2 text-center text-xs text-indigo-200">+ Upload Artwork
+                            <input type="file" accept=".pdf,image/png,image/jpeg,image/webp,image/gif" className="sr-only" disabled={busy}
+                              onChange={e=>{void addStoryboardArt(index,e.target.files);e.currentTarget.value='';}}/>
+                          </label>}
+                          <span className="absolute left-2 top-2 rounded bg-black/80 px-2 py-1 text-xs">#{scene.visualIndex??'—'}</span>
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <textarea aria-label={'Storyboard beat '+(index+1)+' narration'} value={scene.narration} rows={3}
+                            onChange={e=>{if(e.target.value===scene.narration)return;setScene(index,{narration:e.target.value,
+                              audioUrl:'',wordTimings:undefined,wordTimingsAudioUrl:undefined,wordTimingSource:undefined,
+                              duration:Math.max(2,e.target.value.trim().split(/\s+/).filter(Boolean).length/2.7)});}}
+                            className="studio-step-input w-full p-3 text-xs leading-relaxed"/>
+                          <p className="mt-2 text-xs text-slate-500">Subtitle span: {durationBefore.toFixed(1)}s – {(durationBefore+scene.duration).toFixed(1)}s · {scene.wordTimingSource==='aligned'?'Precise boundaries':'Estimated timing'}</p>
+                          {scene.audioUrl?<audio controls preload="none" src={scene.audioUrl} aria-label={'Scene '+(index+1)+' inline narration'} className="mt-2 h-9 w-full"/>:<p className="mt-2 text-xs text-amber-300">Voiceover missing</p>}
+                        </div>
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <button type="button" onClick={()=>void regenerateSceneVoice(index)} disabled={busy||!scene.narration.trim()}
+                          className="rounded-xl border border-indigo-400/30 px-4 py-2 text-xs text-indigo-200 disabled:opacity-40">🎙 {scene.audioUrl?'Regenerate':'Generate'} Voice</button>
+                        <label className="cursor-pointer rounded-xl border border-white/15 px-4 py-2 text-xs text-slate-200">Upload Voice
+                          <input type="file" className="sr-only" disabled={busy} accept="audio/*"
+                            onChange={e=>{void addNarration(index,e.target.files?.[0]);e.currentTarget.value='';}}/>
+                        </label>
+                        <button type="button" onClick={()=>splitBeat(index)} disabled={busy||!scene.narration.trim()}
+                          className="rounded-xl border border-white/15 px-4 py-2 text-xs text-cyan-200 disabled:opacity-40">✂ Split Beat</button>
+                      </div>
+                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                        <label className="text-xs text-slate-300">Visual Asset
+                          <select aria-label={'Scene '+(index+1)+' visual'} value={scene.imageUrl?String(assets.findIndex(a=>a.url===scene.imageUrl)):String(scene.visualIndex??'none')}
+                            onChange={e=>setScene(index,{visualIndex:e.target.value==='none'?null:Number(e.target.value),imageUrl:''})} className="studio-step-input mt-2 w-full p-2">
+                            <option value="none">Unmapped</option>{assets.map((asset,i)=><option key={asset.url+i} value={i}>#{i} · {asset.name}</option>)}
+                          </select>
+                        </label>
+                        <label className="text-xs text-slate-300">Camera Movement
+                          <select aria-label={'Scene '+(index+1)+' camera'} value={scene.effect} onChange={e=>setScene(index,{effect:e.target.value as SceneEffect})} className="studio-step-input mt-2 w-full p-2">
+                            {MOTIONS.map(m=><option key={m} value={m}>{m}</option>)}
+                          </select>
+                        </label>
+                        <label className="text-xs text-slate-300">Transition
+                          <select aria-label={'Scene '+(index+1)+' transition'} value={scene.transition} onChange={e=>setScene(index,{transition:e.target.value as SceneTransition})} className="studio-step-input mt-2 w-full p-2">
+                            {TRANSITIONS.map(t=><option key={t} value={t}>{t}</option>)}
+                          </select>
+                        </label>
+                        <label className="text-xs text-slate-300">Sound Effect Cue
+                          <select aria-label={'Scene '+(index+1)+' sound effect'} value={scene.sfxUrl} onChange={e=>setScene(index,{sfxUrl:e.target.value,sfx:''})} className="studio-step-input mt-2 w-full p-2">
+                            <option value="">None / Auto-match cue</option>{sfxLibrary.map(sound=><option key={sound.url} value={sound.url}>{sound.name}</option>)}
+                          </select>
+                        </label>
+                      </div>
+                      {!!scene.visualCues?.length && <div className="mt-4 flex flex-wrap gap-2">
+                        {scene.visualCues.map((cue,i)=><span key={i} className="rounded-full border border-cyan-400/20 bg-cyan-500/10 px-3 py-1 text-[11px] text-cyan-200">
+                          {cue.kind==='highlight'?'Tint':cue.kind==='zoom'?'Zoom':'Hold'}: {cue.focus} ({Math.round(cue.start*100)}%–{Math.round(cue.end*100)}%) {cue.kind==='highlight'?cue.color:''}
+                        </span>)}
+                      </div>}
+                      {!!scene.pendingAssets?.length && <div className="mt-4 grid gap-3 border-t border-white/10 pt-4">
+                        {scene.pendingAssets.map(slot=><PendingAssetDropZone key={slot.id} slot={slot} sceneLabel={'Scene '+(index+1)}
+                          disabled={busy} onUpload={file=>uploadPendingVariation(scene.id,slot.id,file)}/>)}
+                      </div>}
+                    </article>;
+                  })}
+                </div>
+              </section>
+
+            <details className="liquid-glass-panel p-5 sm:p-7">
+              <summary className="cursor-pointer text-base font-semibold text-violet-200">Voice Engine & Music / SFX Settings</summary>
+              <div className="mt-4 space-y-4"><section className="liquid-glass-panel p-5 sm:p-7">
+              <p className="text-xs font-semibold uppercase tracking-widest text-violet-300">Step 04 · Production Audio</p>
+              <h1 className="mt-2 text-3xl font-bold">Voiceover Studio</h1>
+              <p className="mt-2 text-sm text-slate-400">Configure your narrator, audition a sample, then produce scene audio sequentially.</p>
+              <label className="mt-5 block text-sm">Voice Engine
+                <select aria-label="Voice Engine Selector" value={voiceEngine} onChange={e=>setVoiceEngine(e.target.value as VoiceEngine)} className="studio-step-input mt-2 w-full p-3">
+                  <option value="kokoro">Kokoro 82M (Local CPU / Zero Cost)</option>
+                  <option value="gemini">Gemini 3.8 Flash TTS (Cloud Expressive)</option>
+                  <option value="edge">Edge-TTS (Online Fallback)</option>
+                </select>
+              </label>
+              {voiceEngine==='kokoro' && <label className="mt-4 block text-sm">Kokoro Voice
+                <select aria-label="Kokoro Voice" value={kokoroVoice} onChange={e=>setKokoroVoice(e.target.value as KokoroVoice)} className="studio-step-input mt-2 w-full p-3">
+                  <option value="af_heart">af_heart · Conversational female</option><option value="am_adam">am_adam · Grounded male</option>
+                  <option value="am_michael">am_michael · Documentary male</option><option value="bf_emma">bf_emma · British female</option>
+                </select>
+                <span className="mt-2 block text-xs text-slate-400">Runs locally on CPU via ONNX; free after the initial model download, with no API keys or cloud quotas.</span>
+              </label>}
+              {voiceEngine==='gemini' && <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                <label className="text-sm">TTS Model
+                  <select aria-label="Gemini TTS Model" value={geminiVoiceModel} onChange={e=>setGeminiVoiceModel(e.target.value)} className="studio-step-input mt-2 w-full p-3">
+                    <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS</option><option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS</option>
+                  </select>
+                </label>
+                <label className="text-sm">Actor
+                  <select aria-label="Gemini Voice Actor" value={geminiVoiceName} onChange={e=>setGeminiVoiceName(e.target.value)} className="studio-step-input mt-2 w-full p-3">
+                    {['Kore','Puck','Charon','Zephyr','Fenrir'].map(v=><option value={v} key={v}>{v}</option>)}
+                  </select>
+                </label>
+                <label className="text-sm sm:col-span-2">Expressive delivery
+                  <textarea aria-label="Expressive voice delivery" value={geminiVoiceStyle} maxLength={400} rows={3} onChange={e=>setGeminiVoiceStyle(e.target.value)}
+                    className="studio-step-input mt-2 w-full p-3"/>
+                </label>
+              </div>}
+              {voiceEngine==='edge' && <label className="mt-4 block text-sm">Edge narrator
+                <select aria-label="Edge narrator" value={voice} onChange={e=>setVoice(e.target.value)} className="studio-step-input mt-2 w-full p-3">
+                  {VOICES.map(([id,name])=><option key={id} value={id}>{name}</option>)}
+                </select>
+              </label>}
+              <label className="mt-5 block text-sm">Audition sentence
+                <textarea aria-label="Voice audition sentence" value={voiceTestText} maxLength={400} rows={2} onChange={e=>setVoiceTestText(e.target.value)}
+                  placeholder={scenes[0]?.narration?.slice(0,160)||'Hello, this is a short narration sample.'} className="studio-step-input mt-2 w-full p-3"/>
+              </label>
+              <div className="mt-5 flex flex-wrap gap-3">
+                
+                <button disabled={busy} onClick={()=>void (voiceEngine==='gemini'?auditionGeminiVoice():voiceEngine==='edge'?testVoice():auditionKokoroVoice())}
+                  className="rounded-xl border border-white/20 px-5 py-3 text-sm disabled:opacity-40">Test Selected Voice</button>
+              </div>
+              {audioProgress && <p role="status" className="mt-3 text-sm text-indigo-200">{audioProgress}</p>}
+              {((voiceEngine==='gemini'&&geminiVoiceSampleUrl)||(voiceEngine!=='gemini'&&voiceSampleUrl)) &&
+                <audio controls aria-label="Selected voice audition" className="mt-4 w-full max-w-lg" src={voiceEngine==='gemini'?geminiVoiceSampleUrl:voiceSampleUrl}/>}
+            </section>
+            <section className="liquid-glass-panel p-5 sm:p-7">
+              <h2 className="text-xl font-semibold">Soundtrack & Audio Ambiance</h2>
+              <div className="mt-5 grid gap-5 lg:grid-cols-2">
+                <div className="liquid-glass-card p-4">
+                  <h3 className="font-semibold text-indigo-100">Background Music</h3>
+                  <input aria-label="Upload BGM" type="file" disabled={busy} accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4"
+                    onChange={e=>{void addSounds(e.target.files,'bgm');e.currentTarget.value='';}} className="mt-4 block w-full text-xs"/>
+                  {bgmUrl && <audio controls src={bgmUrl} aria-label="BGM preview" onLoadedMetadata={e=>setBgmDuration(e.currentTarget.duration||0)} className="mt-4 w-full"/>}
+                  <label className="mt-4 block text-xs text-slate-300">Music Level · {Math.round(bgmVolume*100)}%
+                    <input type="range" min="0" max="0.6" step="0.01" value={bgmVolume} onChange={e=>setBgmVolume(Number(e.target.value))} className="mt-2 w-full"/>
+                  </label>
+                  <label className="mt-3 block text-xs text-slate-300">Trim Start · {bgmStartTime.toFixed(1)}s
+                    <input aria-label="BGM trim start" type="range" min="0" max={Math.max(1,bgmDuration)} step="0.1" value={bgmStartTime}
+                      onChange={e=>{const n=Number(e.target.value);setBgmStartTime(n);if(bgmEndTime!==null&&bgmEndTime<=n)setBgmEndTime(null);}} className="mt-2 w-full"/>
+                  </label>
+                  <label className="mt-3 block text-xs text-slate-300">Trim End · {bgmEndTime===null?'End of track':bgmEndTime.toFixed(1)+'s'}
+                    <input aria-label="BGM trim end" type="range" min="0" max={Math.max(1,bgmDuration)} step="0.1"
+                      value={bgmEndTime??Math.max(1,bgmDuration)} onChange={e=>setBgmEndTime(Math.max(bgmStartTime+0.1,Number(e.target.value)))} className="mt-2 w-full"/>
+                  </label>
+                  <button onClick={()=>{setBgmStartTime(0);setBgmEndTime(null);}} className="mt-3 text-xs text-indigo-200 underline">Reset BGM Trim</button>
+                </div>
+                <div className="liquid-glass-card p-4">
+                  <h3 className="font-semibold text-indigo-100">Sound Effect Library</h3>
+                  <input aria-label="Upload SFX" type="file" multiple disabled={busy} accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4"
+                    onChange={e=>{void addSounds(e.target.files,'sfx');e.currentTarget.value='';}} className="mt-4 block w-full text-xs"/>
+                  <p className="mt-4 text-xs text-slate-300">{scenes.filter(scene=>scene.sfx&&sfxLibrary.some(sound=>soundKey(sound.name)===soundKey(scene.sfx))).length} of {scenes.filter(scene=>scene.sfx).length} scenes with SFX cues matched to audio files</p>
+                  <p className="mt-2 text-xs text-slate-400">{sfxLibrary.length} sounds imported. Name files after the cue, such as whoosh.mp3.</p>
+                </div>
+              </div>
+            </section>
+            </div>
+            </details>
+            <details className="liquid-glass-panel p-5 sm:p-7">
+              <summary className="cursor-pointer text-base font-semibold text-cyan-200">Import or Auto-Generate Director JSON (Advanced)</summary>
+              <div className="mt-4 space-y-4"><section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="manual-direction-heading">
               <p className="text-xs font-semibold uppercase tracking-widest text-cyan-300">Path 1 · Manual External AI</p>
               <h2 id="manual-direction-heading" className="mt-2 text-xl font-semibold text-white">Pro Direction · ChatGPT / Gemini Web</h2>
               <p className="mt-2 text-sm text-slate-400">Copy the structured prompt, generate JSON externally, and apply or inspect it.</p>
@@ -1232,161 +1433,11 @@ export default function StudioPage() {
 
               
             </section>
-            <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="locked-scenes-heading">
-              <p className="text-xs font-semibold uppercase tracking-widest text-emerald-300">Active Scene Plan</p>
-              <h2 id="locked-scenes-heading" className="mt-2 text-xl font-semibold text-white">Locked Scene Plan Preview</h2>
-              {lockedDirection && <p role="status" className="mt-4 rounded-xl border border-emerald-400/25 bg-emerald-500/10 p-3 text-sm text-emerald-200">Applied {scenes.length} scenes. Ready for Step 4: Voiceover.</p>}
-              <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                <div className="liquid-glass-card p-4"><p className="text-xs text-slate-400">Scenes locked</p><p className="mt-2 text-2xl font-bold">{scenes.length}</p></div>
-                <div className="liquid-glass-card p-4"><p className="text-xs text-slate-400">Mapped to uploaded assets</p><p className="mt-2 text-2xl font-bold">{scenes.filter(s=>s.visualIndex!==null&&Boolean(assets[s.visualIndex]?.url)).length}</p></div>
-                <div className="liquid-glass-card p-4"><p className="text-xs text-slate-400">Transition: none</p><p className="mt-2 text-2xl font-bold">{scenes.filter(s=>s.transition==='none').length}</p></div>
-              </div>
-              <div className="mt-5 max-h-72 space-y-2 overflow-y-auto">
-                {scenes.map((scene,i)=><div key={scene.id+'-'+i} className="flex flex-wrap justify-between gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs">
-                  <span className="font-semibold">{scene.title}</span><span className="text-slate-400">Asset #{scene.visualIndex??'unmapped'} · {scene.transition} · {scene.audioUrl?'Audio retained':'Needs voice'}</span>
-                </div>)}
-              </div>
-              {scenes.some(s=>s.pendingAssets?.length) && <div className="mt-5">
-                <h3 className="text-sm font-semibold text-amber-200">Pending Variation Slots</h3>
-                <div className="mt-3 grid gap-3 lg:grid-cols-2">
-                  {scenes.flatMap((scene,index)=>(scene.pendingAssets??[]).map(slot=><PendingAssetDropZone key={slot.id} slot={slot} sceneLabel={'Scene '+(index+1)} disabled={busy}
-                    onUpload={file=>uploadPendingVariation(scene.id,slot.id,file)}/>))}
-                </div>
-              </div>}
-              <div className="mt-5 flex justify-end"><button type="button" disabled={busy||!scenes.length} onClick={()=>setActiveTab(4)}
-                className="liquid-btn-primary px-6 py-3 text-sm">Continue to Step 4: Voiceover →</button></div>
-            </section>
-          </div>}
-          {activeTab === 4 && <div role="tabpanel" id="studio-step-panel-4" aria-labelledby="studio-step-tab-4" className="space-y-5">
-            <section className="liquid-glass-panel p-5 sm:p-7">
-              <p className="text-xs font-semibold uppercase tracking-widest text-violet-300">Step 04 · Production Audio</p>
-              <h1 className="mt-2 text-3xl font-bold">Voiceover Studio</h1>
-              <p className="mt-2 text-sm text-slate-400">Configure your narrator, audition a sample, then produce scene audio sequentially.</p>
-              <label className="mt-5 block text-sm">Voice Engine
-                <select aria-label="Voice Engine Selector" value={voiceEngine} onChange={e=>setVoiceEngine(e.target.value as VoiceEngine)} className="studio-step-input mt-2 w-full p-3">
-                  <option value="kokoro">Kokoro 82M (Local CPU / Zero Cost)</option>
-                  <option value="gemini">Gemini 3.8 Flash TTS (Cloud Expressive)</option>
-                  <option value="edge">Edge-TTS (Online Fallback)</option>
-                </select>
-              </label>
-              {voiceEngine==='kokoro' && <label className="mt-4 block text-sm">Kokoro Voice
-                <select aria-label="Kokoro Voice" value={kokoroVoice} onChange={e=>setKokoroVoice(e.target.value as KokoroVoice)} className="studio-step-input mt-2 w-full p-3">
-                  <option value="af_heart">af_heart · Conversational female</option><option value="am_adam">am_adam · Grounded male</option>
-                  <option value="am_michael">am_michael · Documentary male</option><option value="bf_emma">bf_emma · British female</option>
-                </select>
-                <span className="mt-2 block text-xs text-slate-400">Runs locally on CPU via ONNX; free after the initial model download, with no API keys or cloud quotas.</span>
-              </label>}
-              {voiceEngine==='gemini' && <div className="mt-4 grid gap-4 sm:grid-cols-2">
-                <label className="text-sm">TTS Model
-                  <select aria-label="Gemini TTS Model" value={geminiVoiceModel} onChange={e=>setGeminiVoiceModel(e.target.value)} className="studio-step-input mt-2 w-full p-3">
-                    <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS</option><option value="gemini-3.8-flash-lite-tts">Gemini 3.8 Flash-Lite TTS</option>
-                  </select>
-                </label>
-                <label className="text-sm">Actor
-                  <select aria-label="Gemini Voice Actor" value={geminiVoiceName} onChange={e=>setGeminiVoiceName(e.target.value)} className="studio-step-input mt-2 w-full p-3">
-                    {['Kore','Puck','Charon','Zephyr','Fenrir'].map(v=><option value={v} key={v}>{v}</option>)}
-                  </select>
-                </label>
-                <label className="text-sm sm:col-span-2">Expressive delivery
-                  <textarea aria-label="Expressive voice delivery" value={geminiVoiceStyle} maxLength={400} rows={3} onChange={e=>setGeminiVoiceStyle(e.target.value)}
-                    className="studio-step-input mt-2 w-full p-3"/>
-                </label>
-              </div>}
-              {voiceEngine==='edge' && <label className="mt-4 block text-sm">Edge narrator
-                <select aria-label="Edge narrator" value={voice} onChange={e=>setVoice(e.target.value)} className="studio-step-input mt-2 w-full p-3">
-                  {VOICES.map(([id,name])=><option key={id} value={id}>{name}</option>)}
-                </select>
-              </label>}
-              <label className="mt-5 block text-sm">Audition sentence
-                <textarea aria-label="Voice audition sentence" value={voiceTestText} maxLength={400} rows={2} onChange={e=>setVoiceTestText(e.target.value)}
-                  placeholder={scenes[0]?.narration?.slice(0,160)||'Hello, this is a short narration sample.'} className="studio-step-input mt-2 w-full p-3"/>
-              </label>
-              <div className="mt-5 flex flex-wrap gap-3">
-                <button disabled={busy||!scenes.length} onClick={()=>void generateVoices()} className="liquid-btn-primary px-5 py-3 text-sm">Generate All Scenes Voiceover</button>
-                <button disabled={busy} onClick={()=>void (voiceEngine==='gemini'?auditionGeminiVoice():voiceEngine==='edge'?testVoice():auditionKokoroVoice())}
-                  className="rounded-xl border border-white/20 px-5 py-3 text-sm disabled:opacity-40">Test Selected Voice</button>
-              </div>
-              {audioProgress && <p role="status" className="mt-3 text-sm text-indigo-200">{audioProgress}</p>}
-              {((voiceEngine==='gemini'&&geminiVoiceSampleUrl)||(voiceEngine!=='gemini'&&voiceSampleUrl)) &&
-                <audio controls aria-label="Selected voice audition" className="mt-4 w-full max-w-lg" src={voiceEngine==='gemini'?geminiVoiceSampleUrl:voiceSampleUrl}/>}
-            </section>
-            <section className="liquid-glass-panel p-5 sm:p-7">
-              <h2 className="text-xl font-semibold">Scene Narration & Audio Deck</h2>
-              <p className="mt-2 text-sm text-slate-400">Each edit clears stale voice audio for that scene only. Other scene recordings and mappings are preserved.</p>
-              {!scenes.length && <p className="mt-4 text-sm text-amber-200">Lock scenes in Step 3 first.</p>}
-              <div className="mt-5 space-y-4">
-                {scenes.map((scene,index)=>{
-                  const art=scene.imageUrl||assets[scene.visualIndex??-1]?.url||'';
-                  return <article key={scene.id+'-'+index} className="liquid-glass-card p-4">
-                    <div className="flex flex-wrap items-center gap-3">
-                      {art?<img src={art} alt={scene.title} className="h-16 w-28 rounded-lg object-cover"/>:<div className="grid h-16 w-28 place-items-center rounded-lg border border-white/10 text-xs text-slate-400">#{scene.visualIndex??'—'}</div>}
-                      <div className="min-w-0 flex-1"><p className="text-xs font-semibold text-indigo-200">Scene {index+1} · {scene.title}</p>
-                        <p className={'mt-1 text-xs '+(scene.audioUrl?'text-emerald-300':'text-amber-300')}>{scene.audioUrl?'● Audio Ready ('+scene.duration.toFixed(1)+'s)':'○ Needs Audio'}</p>
-                      </div>
-                      {scene.audioUrl && <span className="rounded-full border border-white/15 px-3 py-1 text-xs text-slate-300">{scene.wordTimingSource==='aligned'?'Precise Word Boundaries':'Estimated Timing'}</span>}
-                    </div>
-                    <label className="mt-4 block text-xs text-slate-300">Narration
-                      <textarea aria-label={'Scene '+(index+1)+' narration'} rows={3} value={scene.narration}
-                        onChange={e=>setScene(index,{narration:e.target.value,audioUrl:'',wordTimings:undefined,wordTimingsAudioUrl:undefined,wordTimingSource:undefined,
-                          duration:Math.max(2,e.target.value.trim().split(/\s+/).filter(Boolean).length/2.7)})}
-                        className="studio-step-input mt-2 w-full p-3 text-sm"/>
-                    </label>
-                    {scene.audioUrl && <audio controls preload="none" src={scene.audioUrl} aria-label={'Scene '+(index+1)+' voiceover'} className="mt-3 w-full"/>}
-                    <div className="mt-3 flex flex-wrap gap-3">
-                      <button disabled={busy||!scene.narration.trim()} onClick={()=>void regenerateSceneVoice(index)}
-                        className="rounded-xl border border-indigo-400/30 px-4 py-2 text-xs text-indigo-200 disabled:opacity-40">Regenerate Voice</button>
-                      <label className="cursor-pointer rounded-xl border border-white/20 px-4 py-2 text-xs text-slate-200">Upload Custom Audio
-                        <input type="file" disabled={busy} accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4" className="sr-only"
-                          onChange={e=>{void addNarration(index,e.target.files?.[0]);e.currentTarget.value='';}}/>
-                      </label>
-                    </div>
-                  </article>;
-                })}
-              </div>
-            </section>
-            <section className="liquid-glass-panel p-5 sm:p-7">
-              <h2 className="text-xl font-semibold">Soundtrack & Audio Ambiance</h2>
-              <div className="mt-5 grid gap-5 lg:grid-cols-2">
-                <div className="liquid-glass-card p-4">
-                  <h3 className="font-semibold text-indigo-100">Background Music</h3>
-                  <input aria-label="Upload BGM" type="file" disabled={busy} accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4"
-                    onChange={e=>{void addSounds(e.target.files,'bgm');e.currentTarget.value='';}} className="mt-4 block w-full text-xs"/>
-                  {bgmUrl && <audio controls src={bgmUrl} aria-label="BGM preview" onLoadedMetadata={e=>setBgmDuration(e.currentTarget.duration||0)} className="mt-4 w-full"/>}
-                  <label className="mt-4 block text-xs text-slate-300">Music Level · {Math.round(bgmVolume*100)}%
-                    <input type="range" min="0" max="0.6" step="0.01" value={bgmVolume} onChange={e=>setBgmVolume(Number(e.target.value))} className="mt-2 w-full"/>
-                  </label>
-                  <label className="mt-3 block text-xs text-slate-300">Trim Start · {bgmStartTime.toFixed(1)}s
-                    <input aria-label="BGM trim start" type="range" min="0" max={Math.max(1,bgmDuration)} step="0.1" value={bgmStartTime}
-                      onChange={e=>{const n=Number(e.target.value);setBgmStartTime(n);if(bgmEndTime!==null&&bgmEndTime<=n)setBgmEndTime(null);}} className="mt-2 w-full"/>
-                  </label>
-                  <label className="mt-3 block text-xs text-slate-300">Trim End · {bgmEndTime===null?'End of track':bgmEndTime.toFixed(1)+'s'}
-                    <input aria-label="BGM trim end" type="range" min="0" max={Math.max(1,bgmDuration)} step="0.1"
-                      value={bgmEndTime??Math.max(1,bgmDuration)} onChange={e=>setBgmEndTime(Math.max(bgmStartTime+0.1,Number(e.target.value)))} className="mt-2 w-full"/>
-                  </label>
-                  <button onClick={()=>{setBgmStartTime(0);setBgmEndTime(null);}} className="mt-3 text-xs text-indigo-200 underline">Reset BGM Trim</button>
-                </div>
-                <div className="liquid-glass-card p-4">
-                  <h3 className="font-semibold text-indigo-100">Sound Effect Library</h3>
-                  <input aria-label="Upload SFX" type="file" multiple disabled={busy} accept="audio/mpeg,audio/wav,audio/ogg,audio/mp4"
-                    onChange={e=>{void addSounds(e.target.files,'sfx');e.currentTarget.value='';}} className="mt-4 block w-full text-xs"/>
-                  <p className="mt-4 text-xs text-slate-300">{scenes.filter(scene=>scene.sfx&&sfxLibrary.some(sound=>soundKey(sound.name)===soundKey(scene.sfx))).length} of {scenes.filter(scene=>scene.sfx).length} scenes with SFX cues matched to audio files</p>
-                  <p className="mt-2 text-xs text-slate-400">{sfxLibrary.length} sounds imported. Name files after the cue, such as whoosh.mp3.</p>
-                </div>
-              </div>
-            </section>
-            <footer className="flex flex-wrap items-center justify-between gap-4 px-1">
-              <p className="text-sm text-slate-300">{scenes.filter(s=>Boolean(s.audioUrl)).length} / {scenes.length} scenes voiced · Total audio: {scenes.filter(s=>s.audioUrl).reduce((n,s)=>n+s.duration,0).toFixed(1)}s</p>
-              <button disabled={busy||!scenes.length} onClick={()=>setActiveTab(5)} className="liquid-btn-primary px-6 py-3 text-sm">Continue to Step 5: Timeline & Subtitles →</button>
-            </footer>
-          </div>}
-          {activeTab === 5 && <div role="tabpanel" id="studio-step-panel-5" aria-labelledby="studio-step-tab-5" className="space-y-5">
-            <div className="liquid-glass-panel p-5 sm:p-7">
-              <p className="text-xs font-semibold uppercase tracking-widest text-indigo-300">Step 05 · Final Assembly</p>
-              <h1 className="mt-2 text-3xl font-bold text-white">Timeline & Subtitle Studio</h1>
-              <p className="mt-2 text-sm text-slate-400">Style your channel captions and refine each scene without changing its recorded word boundaries.</p>
             </div>
-            <div className="grid items-start gap-5 xl:grid-cols-[minmax(310px,0.85fr)_minmax(0,1.65fr)]">
-              <section className="liquid-glass-panel min-w-0 p-5 sm:p-6" aria-label="Channel Subtitle Studio">
+            </details>
+            <details className="liquid-glass-panel p-5 sm:p-7">
+              <summary className="cursor-pointer text-base font-semibold text-indigo-200">Advanced Subtitle Studio & Zero-Shift Sandbox</summary>
+              <div className="mt-4"><section className="liquid-glass-panel min-w-0 p-5 sm:p-6" aria-label="Channel Subtitle Studio">
                 <h2 className="text-xl font-semibold text-white">Channel Subtitle Studio</h2>
                 <p className="mt-2 text-xs text-slate-400">Style changes affect captions only; audio timestamps remain untouched.</p>
                 <label className="mt-5 block text-xs text-slate-300" htmlFor="studio-caption-preset">Subtitle Style
@@ -1436,83 +1487,19 @@ export default function StudioPage() {
                   <p className="mt-3 text-xs text-slate-500">Visible words animate above invisible bold-width reservation layers. Changing presets does not rewrite narration or timings.</p>
                 </div>
               </section>
-              <section className="liquid-glass-panel min-w-0 p-5 sm:p-6" aria-label="Storyboard Assembly & Scene Director Deck">
-                <h2 className="text-xl font-semibold text-white">Storyboard Assembly & Scene Director Deck</h2>
-                <p className="mt-2 text-xs text-slate-400">Reorder, swap artwork, and refine cinematic direction. Recorded audio remains attached to its scene.</p>
-                {!scenes.length && <p className="mt-5 text-sm text-amber-200">Create a direction plan in Step 3 first.</p>}
-                <div className="mt-5 max-h-[1000px] space-y-4 overflow-y-auto pr-1">
-                  {scenes.map((scene,index)=>{
-                    const visual=scene.imageUrl||assets[scene.visualIndex??-1]?.url||'';
-                    const durationBefore=scenes.slice(0,index).reduce((n,item)=>n+item.duration,0);
-                    return <article key={scene.id+'-'+index} className="liquid-glass-card p-4">
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div><p className="text-xs font-semibold text-indigo-200">Scene {index+1} · {scene.title}</p>
-                          <p className="mt-1 text-xs text-slate-400">{scene.duration.toFixed(1)}s · {durationBefore.toFixed(1)}–{(durationBefore+scene.duration).toFixed(1)}s</p></div>
-                        <div className="flex gap-2">
-                          <button aria-label={'Move scene '+(index+1)+' earlier'} disabled={busy||index===0} onClick={()=>{setScenes(current=>{const next=[...current];[next[index-1],next[index]]=[next[index],next[index-1]];return next;});setApproved(false);setLastExport(null);}}
-                            className="rounded-lg border border-white/10 px-3 py-2 text-sm disabled:opacity-30">↑</button>
-                          <button aria-label={'Move scene '+(index+1)+' later'} disabled={busy||index===scenes.length-1} onClick={()=>{setScenes(current=>{const next=[...current];[next[index+1],next[index]]=[next[index],next[index+1]];return next;});setApproved(false);setLastExport(null);}}
-                            className="rounded-lg border border-white/10 px-3 py-2 text-sm disabled:opacity-30">↓</button>
-                        </div>
-                      </div>
-                      <div className="mt-4 flex flex-wrap gap-4">
-                        <div className="relative h-24 w-44 shrink-0 overflow-hidden rounded-xl border border-white/10 bg-black/25">
-                          {visual?<img src={visual} alt={scene.title} className="h-full w-full object-cover"/>:<div className="grid h-full place-items-center text-xs text-slate-500">No visual</div>}
-                          <span className="absolute left-2 top-2 rounded bg-black/80 px-2 py-1 text-xs">#{scene.visualIndex??'—'}</span>
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="text-xs leading-relaxed text-slate-300">{scene.narration}</p>
-                          <p className="mt-2 text-xs text-slate-500">Subtitle span: {durationBefore.toFixed(1)}s – {(durationBefore+scene.duration).toFixed(1)}s · {scene.wordTimingSource==='aligned'?'Precise boundaries':'Estimated timing'}</p>
-                          {scene.audioUrl?<audio controls preload="none" src={scene.audioUrl} aria-label={'Scene '+(index+1)+' inline narration'} className="mt-2 h-9 w-full"/>:<p className="mt-2 text-xs text-amber-300">Voiceover missing</p>}
-                        </div>
-                      </div>
-                      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                        <label className="text-xs text-slate-300">Visual Asset
-                          <select aria-label={'Scene '+(index+1)+' visual'} value={scene.imageUrl?String(assets.findIndex(a=>a.url===scene.imageUrl)):String(scene.visualIndex??'none')}
-                            onChange={e=>setScene(index,{visualIndex:e.target.value==='none'?null:Number(e.target.value),imageUrl:''})} className="studio-step-input mt-2 w-full p-2">
-                            <option value="none">Unmapped</option>{assets.map((asset,i)=><option key={asset.url+i} value={i}>#{i} · {asset.name}</option>)}
-                          </select>
-                        </label>
-                        <label className="text-xs text-slate-300">Camera Movement
-                          <select aria-label={'Scene '+(index+1)+' camera'} value={scene.effect} onChange={e=>setScene(index,{effect:e.target.value as SceneEffect})} className="studio-step-input mt-2 w-full p-2">
-                            {MOTIONS.map(m=><option key={m} value={m}>{m}</option>)}
-                          </select>
-                        </label>
-                        <label className="text-xs text-slate-300">Transition
-                          <select aria-label={'Scene '+(index+1)+' transition'} value={scene.transition} onChange={e=>setScene(index,{transition:e.target.value as SceneTransition})} className="studio-step-input mt-2 w-full p-2">
-                            {TRANSITIONS.map(t=><option key={t} value={t}>{t}</option>)}
-                          </select>
-                        </label>
-                        <label className="text-xs text-slate-300">Sound Effect Cue
-                          <select aria-label={'Scene '+(index+1)+' sound effect'} value={scene.sfxUrl} onChange={e=>setScene(index,{sfxUrl:e.target.value,sfx:''})} className="studio-step-input mt-2 w-full p-2">
-                            <option value="">None / Auto-match cue</option>{sfxLibrary.map(sound=><option key={sound.url} value={sound.url}>{sound.name}</option>)}
-                          </select>
-                        </label>
-                      </div>
-                      {!!scene.visualCues?.length && <div className="mt-4 flex flex-wrap gap-2">
-                        {scene.visualCues.map((cue,i)=><span key={i} className="rounded-full border border-cyan-400/20 bg-cyan-500/10 px-3 py-1 text-[11px] text-cyan-200">
-                          {cue.kind==='highlight'?'Tint':cue.kind==='zoom'?'Zoom':'Hold'}: {cue.focus} ({Math.round(cue.start*100)}%–{Math.round(cue.end*100)}%) {cue.kind==='highlight'?cue.color:''}
-                        </span>)}
-                      </div>}
-                      {!!scene.pendingAssets?.length && <div className="mt-4 grid gap-3 border-t border-white/10 pt-4">
-                        {scene.pendingAssets.map(slot=><PendingAssetDropZone key={slot.id} slot={slot} sceneLabel={'Scene '+(index+1)}
-                          disabled={busy} onUpload={file=>uploadPendingVariation(scene.id,slot.id,file)}/>)}
-                      </div>}
-                    </article>;
-                  })}
-                </div>
-              </section>
-            </div>
-            <footer className="liquid-glass-panel flex flex-wrap items-center justify-between gap-4 p-5">
-              <p className="text-sm text-slate-300">{scenes.length} scenes · {seconds.toFixed(1)}s · {unmatched} missing visuals · {unvoiced} missing voices{missingSfx>0?' · '+missingSfx+' unmatched SFX cues':''}</p>
-              <button disabled={busy||!scenes.length} onClick={()=>setActiveTab(6)} className="liquid-btn-primary px-6 py-3 text-sm">Continue to Step 6: Preview & Export →</button>
+              </div>
+            </details>
+            <footer className="flex flex-wrap items-center justify-between gap-4">
+              <p className="text-sm text-slate-300">{scenes.length} storyboard beats · {seconds.toFixed(1)}s · {unmatched} visuals missing · {unvoiced} voices missing</p>
+              <button type="button" disabled={busy||!scenes.length} onClick={()=>setActiveTab(4)} className="liquid-btn-primary px-6 py-3 text-sm">Continue to Preview & Export →</button>
             </footer>
           </div>}
-          {activeTab === 6 && <div role="tabpanel" id="studio-step-panel-6" aria-labelledby="studio-step-tab-6" className="space-y-6">
+
+          {activeTab === 4 && <div role="tabpanel" id="studio-step-panel-4" aria-labelledby="studio-step-tab-4" className="space-y-6">
             <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="master-cinema-player">
               <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
                 <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">Step 06 · Cinema Review</p>
+                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">Stage 04 · Cinema Review</p>
                   <h1 id="master-cinema-player" className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">Master Cinema Player</h1>
                   <p className="mt-2 text-sm text-slate-400">Exact project timeline, cinematic transitions, SFX, music trim and channel subtitles in one final composition.</p>
                 </div>
@@ -1560,7 +1547,7 @@ export default function StudioPage() {
                     <div><p className="text-sm font-semibold text-white">Scene & Asset Coverage</p>
                       <p className="mt-1 text-xs text-slate-300">{approvalChecklist.matchedScenes} / {approvalChecklist.totalScenes} scenes matched to visuals</p></div>
                   </div>
-                  {approvalChecklist.missingVisuals>0 && <button type="button" onClick={()=>setActiveTab(5)} className="shrink-0 text-xs text-indigo-200 underline">Fix in Timeline →</button>}
+                  {approvalChecklist.missingVisuals>0 && <button type="button" onClick={()=>setActiveTab(3)} className="shrink-0 text-xs text-indigo-200 underline">Fix in Timeline →</button>}
                 </div>
                 <div className="liquid-glass-card flex items-start justify-between gap-3 p-4">
                   <div className="flex items-start gap-3">
@@ -1568,7 +1555,7 @@ export default function StudioPage() {
                     <div><p className="text-sm font-semibold text-white">Narration Status</p>
                       <p className="mt-1 text-xs text-slate-300">{approvalChecklist.voicedScenes} / {approvalChecklist.totalScenes} scenes voiced</p></div>
                   </div>
-                  {approvalChecklist.missingVoices>0 && <button type="button" onClick={()=>setActiveTab(4)} className="shrink-0 text-xs text-indigo-200 underline">Fix in Voiceover →</button>}
+                  {approvalChecklist.missingVoices>0 && <button type="button" onClick={()=>setActiveTab(3)} className="shrink-0 text-xs text-indigo-200 underline">Fix in Voiceover →</button>}
                 </div>
                 <div className="liquid-glass-card flex items-start justify-between gap-3 p-4">
                   <div className="flex items-start gap-3">
@@ -1586,6 +1573,9 @@ export default function StudioPage() {
                     className="studio-step-input mt-2 block w-full p-3 text-sm">
                     <option value="1080p">1080p Full HD (1920×1080)</option>
                     <option value="720p">720p HD (1280×720)</option>
+                    <option value="480p">480p (854×480)</option>
+                    <option value="360p">360p (640×360)</option>
+                    <option value="240p">240p (426×240)</option>
                   </select>
                 </label>
                 <label className="flex cursor-pointer items-start gap-3 text-sm text-slate-200">
@@ -1623,12 +1613,6 @@ export default function StudioPage() {
             </section>
           </div>}
         </div>
-        {activeTab > 1 && activeTab < 6 && <div className="mt-6 flex justify-end">
-          <button type="button" disabled={busy} onClick={() => setActiveTab((activeTab+1) as StudioTab)}
-            className="liquid-btn-primary px-6 py-3 text-sm">
-            Continue to {STUDIO_STEPS.find(step => step.id === activeTab + 1)?.title ?? 'Next Step'} →
-          </button>
-        </div>}
         <p className="mt-10 text-center text-xs text-slate-500">
           Local-first Studio · AI-assisted direction · Remotion export · Original upstream MIT attribution preserved
         </p>
