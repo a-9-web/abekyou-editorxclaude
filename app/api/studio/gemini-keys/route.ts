@@ -25,6 +25,7 @@ export async function POST(request:NextRequest){
   const input=body as Record<string,unknown>;
   if(typeof input.key!=='string'||typeof input.label!=='string')return errorResponse(new Error('Expected key and label.'));
   try{
+    // Centralized vault validation accepts both AIza and AQ prefixes; do not duplicate regexes here.
     const key=await addGeminiKey(input.key,input.label);
     return NextResponse.json({key},{status:201,headers});
   }catch(e){return errorResponse(e);}
