@@ -17,7 +17,7 @@ export interface StudioProject {
   [key: string]: unknown;
 }
 
-export type StudioProjectSummary = Pick<StudioProject, 'slug'|'title'|'createdAt'|'updatedAt'|'revision'|'activeTab'> & {
+export type StudioProjectSummary = Pick<StudioProject, 'slug'|'title'|'createdAt'|'updatedAt'|'revision'|'activeTab'> & { pipelineVersion?:number;
   sceneCount: number;
   assetCount: number;
 };
@@ -113,7 +113,7 @@ export async function listProjects(): Promise<StudioProjectSummary[]> {
       const p=await readProject(item.name);
       found.push({
         slug:p.slug,title:p.title,createdAt:p.createdAt,updatedAt:p.updatedAt,
-        revision:p.revision,activeTab:p.activeTab,
+        revision:p.revision,activeTab:p.activeTab,pipelineVersion:typeof p.pipelineVersion==='number'?p.pipelineVersion:undefined,
         sceneCount:Array.isArray(p.scenes)?p.scenes.length:0,
         assetCount:Array.isArray(p.assets)?p.assets.length:0,
       });
@@ -151,8 +151,12 @@ export async function createProject(titleInput: string, initial?: unknown): Prom
     try {
       await Promise.all(FOLDERS.map(name=>mkdir(path.join(directory(slug),name),{recursive:true})));
       const initialState=initial===undefined?{}:keepFields(initial);
-      let state={...baseProject(slug,title),...initialState,slug,title,revision:1};
-      state={...state,script:cleanText(state.script,50000),activeTab:validTab(state.activeTab)};
+      const previousStage=initial===undefined ? 1 : initialState.activeTab;
+      const migratedStage=initial===undefined?1:initialState.pipelineVersion===4
+        ? validTab(previousStage)
+        : Number(previousStage)>=6?4:Number(previousStage)>=3?3:Number(previousStage)===2?2:1;
+      let state={...baseProject(slug,title),...initialState,slug,title,revision:1,pipelineVersion:4};
+      state={...state,script:cleanText(state.script,50000),activeTab:validTab(migratedStage)};
       const migrated=await adoptReferencedMedia(slug,state);
       await writeFiles(migrated);
       return migrated;
@@ -163,7 +167,7 @@ export async function createProject(titleInput: string, initial?: unknown): Prom
   }
   throw new ProjectStorageError('Could not reserve a unique project folder.',409);
 }
-const validTab=(v: unknown) => Number.isInteger(v) && Number(v)>=1 && Number(v)<=6?Number(v):1;
+const validTab=(v: unknown) => Number.isInteger(v) && Number(v)>=1 && Number(v)<=4?Number(v):1;
 
 /** Move legacy shared URLs into this project's copy. No user-controlled
  * absolute paths, symlinks or arbitrary remote URLs may be imported. */
@@ -232,7 +236,9 @@ export async function updateProject(slug:string, revision: number, state:unknown
       ...before,...fields,slug,createdAt:before.createdAt,revision:revision+1,
       title:cleanText(fields.title??before.title,150).trim() || 'Untitled video',
       script:cleanText(fields.script??before.script,50000),
-      updatedAt:new Date().toISOString(),activeTab:validTab(fields.activeTab??before.activeTab),
+      updatedAt:new Date().toISOString(),
+      activeTab:validTab(fields.activeTab??before.activeTab),
+      pipelineVersion:fields.pipelineVersion===4?4:before.pipelineVersion===4?4:undefined,
     };
     const adopted=await adoptReferencedMedia(slug,next);
     await writeFiles(adopted);
