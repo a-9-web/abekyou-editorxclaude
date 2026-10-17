@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Player, type PlayerRef, type CallbackListener } from '@remotion/player';
 import { ProductVideo } from '@/src/ProductVideo';
-import { TimeBasedSubtitle } from '@/src/TimeBasedSubtitle';
 import { computeTotalFrames } from '@/src/timeline';
 import { useAppStore } from '@/lib/store';
 import type { Subtitle, VideoResolution } from '@/src/types';
@@ -28,7 +27,7 @@ import { applyNarrationResult, applySingleSceneNarration, voiceRouteForEngine, K
 import { PendingAssetDropZone } from '@/components/studio/PendingAssetDropZone';
 import { reconcilePendingAssetIndices, resolvePendingAsset, type DirectionMode, type DirectionReviewResult } from '@/lib/studio/dual-direction';
 import { buildAssetGenerationPrompt, buildProDirectionPrompt, buildStoryboardBreakdownPrompt, normalizeVisualStyle, normalizeBatchSize,
-  VISUAL_STYLE_OPTIONS, type VisualStyleId, type SceneBatchSize, type PromptBuildInput } from '@/lib/studio/prompts';
+  type SceneBatchSize, type PromptBuildInput } from '@/lib/studio/prompts';
 import { type AppliedVisualPlan, type VisualSuggestion } from '@/lib/studio/vision';
 import { type VisionDirection } from '@/lib/studio/direction';
 import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
@@ -47,8 +46,6 @@ const VOICES = [
   ['en-GB-RyanNeural', 'Ryan · UK male'],
   ['en-GB-SoniaNeural', 'Sonia · UK female'],
 ];
-const MOTIONS: SceneEffect[] = ['kenBurns', 'zoom', 'pan', 'zoomOut', 'pulse', 'none'];
-const TRANSITIONS: SceneTransition[] = ['none', 'fade', 'crossfade', 'slideLeft', 'slideRight', 'zoomIn', 'zoomOut'];
 
 
 function mediaDuration(url: string): Promise<number> {
@@ -132,7 +129,6 @@ export default function StudioPage() {
   const [voiceTestText, setVoiceTestText] = useState('');
   const [directorJson, setDirectorJson] = useState('');
   const [directionMode, setDirectionMode] = useState<DirectionMode>('reviewer');
-  const [lockedDirection, setLockedDirection] = useState(false);
   const [directionReport, setDirectionReport] = useState<DirectionReviewResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
@@ -176,7 +172,7 @@ export default function StudioPage() {
         }
         if(typeof data.customStyle==='string')setCustomStyle(data.customStyle);
         if(typeof data.script==='string')setScript(data.script);
-        if(Array.isArray(data.scenes)){setScenes(data.scenes as StudioScene[]);setLockedDirection(data.scenes.length>0);}
+        if(Array.isArray(data.scenes)){setScenes(data.scenes as StudioScene[]);}
         if(Array.isArray(data.assets))setAssets(data.assets as StudioAsset[]);
         if(Array.isArray(data.subtitleOverrides))setSubtitleOverrides(data.subtitleOverrides as Subtitle[]);
         if(Array.isArray(data.sfxLibrary))setSfxLibrary(data.sfxLibrary as StudioAsset[]);
@@ -380,7 +376,7 @@ export default function StudioPage() {
     setDirectorJson('');
     setDirectionMode('reviewer');
     setDirectionReport(null);
-    setLockedDirection(false);
+    
     setApproved(false);
     setError('');
     setStatus('New blank Studio project ready. Uploaded media files remain on disk; delete them separately if needed.');
@@ -499,7 +495,7 @@ export default function StudioPage() {
   const createDraft = () => {
     try {
       const plan = draftFromScript(title, script);
-      setScenes(plan.scenes); setLockedDirection(true); setSubtitleOverrides(null); setApproved(false); setError(''); setStatus('Draft prepared. For more expressive direction, copy the prompt into ChatGPT or Gemini.');
+      setScenes(plan.scenes);  setSubtitleOverrides(null); setApproved(false); setError(''); setStatus('Draft prepared. For more expressive direction, copy the prompt into ChatGPT or Gemini.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
   const importDirectorPlan = (): boolean => {
@@ -511,7 +507,7 @@ export default function StudioPage() {
       setTitle(plan.title);setScenes(assignSequentialAssets(next,assets));
       if(next.length!==scenes.length || next.some((s,i)=>s.narration!==scenes[i]?.narration)) setSubtitleOverrides(null);
       setApproved(false);setError('');setDirectionReport(null);
-      setLockedDirection(true);
+      
       setStatus('Populated '+next.length+' storyboard beats. Review narration and record voice in Stage 3.');
        return true;
     }catch(e){setError(e instanceof Error?e.message:String(e));}
@@ -1033,6 +1029,9 @@ export default function StudioPage() {
                 <label className="flex items-center gap-2 text-xs text-slate-300">Active color
                   <input aria-label="Storyboard accent color" type="color" value={subtitleSettings.accentColor}
                     onChange={e=>setSubtitleSettings(v=>({...v,accentColor:e.target.value}))} className="size-8"/></label>
+                <button type="button" onClick={()=>{try{saveChannelSubtitleDefault(window.localStorage,subtitleSettings);setStatus('Saved channel caption defaults.');}
+                  catch{setError('Could not save channel caption defaults.');}}}
+                  className="rounded-xl border border-white/15 px-3 py-2 text-xs text-slate-300">Save caption default</button>
               </div>
               {audioProgress && <p role="status" className="basis-full text-xs text-indigo-200">{audioProgress}</p>}
             </header>
