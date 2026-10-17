@@ -36,7 +36,7 @@ export function GeminiKeyVaultPanel({onError}:{onError:(message:string)=>void}){
   },[onError]);
   const action=async(method:'POST'|'PATCH'|'DELETE',data:Record<string,string>)=>{
     if(busy)return;
-    setBusy(true);setMessage('');
+    setBusy(true);setMessage('');onError('');
     try{
       const response=await fetch('/api/studio/gemini-keys',{
         method,headers:{'Content-Type':'application/json'},body:JSON.stringify(data),
@@ -66,7 +66,7 @@ export function GeminiKeyVaultPanel({onError}:{onError:(message:string)=>void}){
       </label>
       <label className="text-xs text-slate-300">Gemini API key
         <input aria-label="New Gemini API key" type="password" value={secret} autoComplete="off" spellCheck={false}
-          onChange={e=>setSecret(e.target.value)} placeholder="AIza… or AQ…" className="studio-step-input mt-2 block w-full p-3"/>
+          onChange={e=>setSecret(e.target.value)} placeholder="AQ.Ab… or AIza… (key or .env value)" className="studio-step-input mt-2 block w-full p-3"/>
       </label>
       <button type="submit" disabled={busy||!label.trim()||!secret.trim()}
         className="liquid-btn-primary px-4 py-3 text-xs">Add key</button>
