@@ -7,7 +7,7 @@ import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
 
 interface ProjectSummary {
   slug:string; title:string; createdAt:string; updatedAt:string; revision:number;
-  activeTab:number; sceneCount:number; assetCount:number;
+  activeTab:number; pipelineVersion?:number; sceneCount:number; assetCount:number;
 }
 
 export default function ProjectHub() {
@@ -134,7 +134,7 @@ export default function ProjectHub() {
         projects.length===0 ? <div className="liquid-glass-card p-10 text-center">
           <span aria-hidden="true" className="mb-4 block text-4xl">◫</span>
           <p className="text-lg font-medium text-slate-100">Your first project starts here.</p>
-          <p className="mt-2 text-sm text-slate-400">Create a project above to begin the six-step production pipeline.</p>
+          <p className="mt-2 text-sm text-slate-400">Create a project above to begin the four-stage production pipeline.</p>
         </div> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           {projects.map(project=><article key={project.slug} className="liquid-glass-card flex min-h-[205px] flex-col p-5 sm:p-6">
             <div className="mb-5 flex items-start justify-between gap-4">
@@ -146,7 +146,7 @@ export default function ProjectHub() {
             <div className="mb-6 mt-4 flex flex-wrap gap-2 text-xs text-slate-300">
               <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5">{project.sceneCount} scenes</span>
               <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5">{project.assetCount} assets</span>
-              <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5">Step {project.activeTab}/6</span>
+              <span className="rounded-lg border border-white/10 bg-white/[0.03] px-2.5 py-1.5">Stage {project.pipelineVersion===4?Math.min(4,Math.max(1,project.activeTab)):(project.activeTab>=6?4:project.activeTab>=3?3:project.activeTab)}/4</span>
             </div>
             <div className="mt-auto flex items-center justify-between gap-3">
               <Link href={'/studio?project='+encodeURIComponent(project.slug)}
