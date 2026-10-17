@@ -15,6 +15,7 @@ import { createProjectSaveQueue } from '@/lib/studio/project-persistence';
 import { lockDirectionScenes } from '@/lib/studio/scene-lock';
 import { adoptProjectMedia, uploadProjectMedia } from '@/lib/studio/project-client';
 import { StudioPipelineNav } from '@/components/studio/StudioPipelineNav';
+import { GeminiKeyVaultPanel } from '@/components/studio/GeminiKeyVaultPanel';
 import { STUDIO_STEPS, normalizeStudioTab, migrateLegacyStudioTab, studioStepCompletion, studioSpeakingTime, studioWordCount,
   type StudioTab } from '@/lib/studio/navigation';
 import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
@@ -91,6 +92,7 @@ export default function StudioPage() {
   const [musicPanel,setMusicPanel] = useState(false);
   const [elementsPanel,setElementsPanel] = useState(false);
   const [voiceProfiles,setVoiceProfiles] = useState<VoiceProfile[]>([]);
+  const [showGeminiVault,setShowGeminiVault] = useState(false);
   const [personaName,setPersonaName] = useState('');
   const [personaSelection,setPersonaSelection] = useState('');
   const [batchSize, setBatchSize] = useState<SceneBatchSize>(20);
@@ -682,13 +684,23 @@ export default function StudioPage() {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(parameters),
     });
-    let response = await call();
-    if (response.status === 429 && engine === 'gemini') {
-      setStatus('Waiting for Gemini TTS quota cooldown…');
-      await new Promise(resolve => setTimeout(resolve, 8500));
-      response = await call();
+    let response:Response;
+    let data:Record<string,unknown>={};
+    const start=Date.now();
+    let attempts=0;
+    for(;;){
+      response=await call();
+      data=await response.json().catch(()=>({}));
+      if(response.status!==429||engine!=='gemini')break;
+      // A key may be resting while another becomes available. Respect the
+      // server's retry delay instead of imposing fixed waits between scenes.
+      const retry=typeof data.retryAfterMs==='number'&&Number.isFinite(data.retryAfterMs)
+        ?Math.min(300_000,Math.max(1_000,data.retryAfterMs)):8_000;
+      if(++attempts>=50||Date.now()-start>20*60_000)
+        throw new Error('Gemini voice keys remained unavailable for too long. '+String(data.error||'Try again later.'));
+      setStatus('Gemini vault: waiting '+Math.ceil(retry/1000)+'s for the next eligible key…');
+      await new Promise(resolve=>setTimeout(resolve,retry));
     }
-    const data = await response.json().catch(() => ({}));
     if (!response.ok || !data.url) throw new Error(String(data.error || 'Voice synthesis failed (HTTP ' + response.status + ')'));
     return {
       url: (await adoptProjectMedia(projectSlug,data.url,'audio',
@@ -736,10 +748,6 @@ export default function StudioPage() {
         working[i] = applyNarrationResult(working[i], response);
         setScenes([...working]);
         setSubtitleOverrides(null);
-        if ((working[i].voicePersona?.engine??voiceEngine) === 'gemini' && i < working.length-1) {
-          setStatus('Gemini voice ready for scene ' + (i+1) + '. Waiting 8 seconds for the next request…');
-          await new Promise(resolve => setTimeout(resolve, 8200));
-        }
       }
       setAudioProgress('Voiceover generation complete.');
       setStatus('Audio generation complete. Durations measured from audio; Edge alignment is exact, Gemini/Kokoro word timing is estimated.');
@@ -1019,6 +1027,11 @@ export default function StudioPage() {
               <div className="flex flex-wrap items-center gap-3">
                 <button type="button" disabled={busy||!scenes.length} onClick={()=>void generateVoices()}
                   className="liquid-btn-primary px-5 py-3 text-xs">🎙 Generate All Voiceover</button>
+                <button type="button" aria-expanded={showGeminiVault} aria-controls="gemini-key-vault-panel"
+                  onClick={()=>setShowGeminiVault(value=>!value)}
+                  className="rounded-xl border border-indigo-400/30 px-4 py-3 text-xs text-indigo-200">
+                  <span aria-hidden="true">🔑 </span>Gemini Key Vault
+                </button>
                 <label className="text-xs text-slate-300">Subtitle
                   <select aria-label="Storyboard subtitle style" value={subtitleSettings.preset}
                     onChange={e=>{setSubtitleSettings(v=>normalizeChannelSubtitles({...v,preset:e.target.value}));setApproved(false);}}
@@ -1035,6 +1048,7 @@ export default function StudioPage() {
               </div>
               {audioProgress && <p role="status" className="basis-full text-xs text-indigo-200">{audioProgress}</p>}
             </header>
+            {showGeminiVault && <div id="gemini-key-vault-panel"><GeminiKeyVaultPanel onError={setError}/></div>}
             <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
               <section className="liquid-glass-panel min-w-0 p-3 sm:p-5" aria-label="CapCut Storyboard Canvas">
                 <div className="flex flex-wrap items-center justify-between gap-3 px-1">
