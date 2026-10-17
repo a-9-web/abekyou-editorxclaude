@@ -16,9 +16,12 @@ import { createProjectSaveQueue } from '@/lib/studio/project-persistence';
 import { lockDirectionScenes } from '@/lib/studio/scene-lock';
 import { adoptProjectMedia, uploadProjectMedia } from '@/lib/studio/project-client';
 import { StudioPipelineNav } from '@/components/studio/StudioPipelineNav';
-import { STUDIO_STEPS, normalizeStudioTab, studioStepCompletion, studioSpeakingTime, studioWordCount,
+import { STUDIO_STEPS, normalizeStudioTab, migrateLegacyStudioTab, studioStepCompletion, studioSpeakingTime, studioWordCount,
   type StudioTab } from '@/lib/studio/navigation';
 import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
+import { DEFAULT_CHANNEL_STYLES,styleById,normalizeChannelStyles,type ChannelStyle } from '@/lib/studio/channel-styles';
+import {loadVoiceProfiles,saveVoiceProfiles,type VoiceProfile} from '@/lib/studio/voice-profiles';
+import {assignSequentialAssets,splitStoryboardBeat} from '@/lib/studio/storyboard';
 import { applyNarrationResult, applySingleSceneNarration, voiceRouteForEngine, KOKORO_VOICES,
   type VoiceEngine, type KokoroVoice, type NarrationResponse } from '@/lib/studio/production-voice';
 import { PendingAssetDropZone } from '@/components/studio/PendingAssetDropZone';
@@ -79,6 +82,12 @@ export default function StudioPage() {
   const [activeTab, setActiveTab] = useState<StudioTab>(1);
   const [visualStyle, setVisualStyle] = useState('stickman');
   const [customStyle, setCustomStyle] = useState('');
+  const [channelStyles,setChannelStyles] = useState<ChannelStyle[]>(DEFAULT_CHANNEL_STYLES);
+  const [channelStyleId,setChannelStyleId] = useState('stickman');
+  const [styleSaving,setStyleSaving] = useState(false);
+  const [voiceProfiles,setVoiceProfiles] = useState<VoiceProfile[]>([]);
+  const [personaName,setPersonaName] = useState('');
+  const [personaSelection,setPersonaSelection] = useState('');
   const [batchSize, setBatchSize] = useState<SceneBatchSize>(20);
   const [customBatchInput, setCustomBatchInput] = useState('21');
   const [hydrated, setHydrated] = useState(false);
@@ -139,10 +148,14 @@ export default function StudioPage() {
         const data=body.project as Record<string,unknown>;
         saveQueueRef.current=createProjectSaveQueue(slug,Number(data.revision));
         setProjectSlug(slug);
+        setVoiceProfiles(loadVoiceProfiles(window.localStorage));
+        void fetch('/api/studio/channel-styles',{cache:'no-store'}).then(r=>r.json()).then(payload=>{
+          if(!cancelled && Array.isArray(payload.styles))setChannelStyles(normalizeChannelStyles(payload.styles));
+        }).catch(()=>{ /* Use bundled defaults if catalog unavailable. */ });
         const channelDefault=readChannelSubtitleDefault(window.localStorage);
         if(channelDefault)setSubtitleSettings(channelDefault);
         if(typeof data.title==='string')setTitle(data.title);
-        setActiveTab(normalizeStudioTab(data.activeTab));
+        setActiveTab(data.pipelineVersion===4?normalizeStudioTab(data.activeTab):migrateLegacyStudioTab(data.activeTab));
         if(['gemini','kokoro','edge'].includes(String(data.voiceEngine)))setVoiceEngine(data.voiceEngine as VoiceEngine);
         if(typeof data.voice==='string' && VOICES.some(([id])=>id===data.voice))setVoice(data.voice);
         if(KOKORO_VOICES.includes(data.kokoroVoice as KokoroVoice))setKokoroVoice(data.kokoroVoice as KokoroVoice);
@@ -150,6 +163,7 @@ export default function StudioPage() {
         if(typeof data.geminiVoiceName==='string' && ['Kore','Puck','Charon','Zephyr','Fenrir'].includes(data.geminiVoiceName))setGeminiVoiceName(data.geminiVoiceName);
         if(typeof data.geminiVoiceStyle==='string')setGeminiVoiceStyle(data.geminiVoiceStyle.slice(0,400));
         if(typeof data.visualStyle==='string')setVisualStyle(normalizeVisualStyle(data.visualStyle));
+        if(typeof data.channelStyleId==='string')setChannelStyleId(data.channelStyleId);
         if(data.batchSize!==undefined){
           const value=normalizeBatchSize(data.batchSize);
           setBatchSize(value);if(value!=='all')setCustomBatchInput(String(value));
@@ -197,14 +211,14 @@ export default function StudioPage() {
   // Debounced, revision-safe disk autosave, serialized in original edit order.
   // In-progress writes cannot be overtaken by a later React render.
   const projectSnapshot=useMemo<Record<string,unknown>>(()=>({
-    title,activeTab,visualStyle,customStyle,batchSize,script,scenes,assets,
+    title,activeTab,pipelineVersion:4,visualStyle,channelStyleId,customStyle,batchSize,script,scenes,assets,
     sfxLibrary,bgmUrl,bgmVolume,bgmStartTime,bgmEndTime,voice,voiceEngine,kokoroVoice,
     geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
     subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,
     directorJson,directionMode,directionReport,visionMatches,visionDirection,lastAppliedVision,
     voiceSampleUrl,geminiVoiceSampleUrl,voiceTestText,customBatchInput,
     lastExport,assetPrompt:undefined,proPrompt:undefined,
-  }),[title,activeTab,visualStyle,customStyle,batchSize,script,scenes,assets,
+  }),[title,activeTab,visualStyle,channelStyleId,customStyle,batchSize,script,scenes,assets,
     sfxLibrary,bgmUrl,bgmVolume,bgmStartTime,bgmEndTime,voice,voiceEngine,kokoroVoice,
     geminiVoiceModel,geminiVoiceName,geminiVoiceStyle,
     subtitleAccentColor,subtitleSettings,exportResolution,subtitleOverrides,directorJson,directionMode,
@@ -302,15 +316,18 @@ export default function StudioPage() {
     voicedScenes: scenes.filter(scene => !!scene.audioUrl).length,
     matchedScenes: approvalChecklist.matchedScenes, hasSubtitles: subtitles.length > 0, approved,
   }), [script, assets.length, scenes, approvalChecklist.matchedScenes, subtitles.length, approved]);
-  const styleDescription = visualStyle === 'custom' ? customStyle.trim() || 'user-defined style' : visualStyle;
+  const currentChannelStyle=styleById(channelStyles,channelStyleId);
+  const styleDescription=channelStyleId==='custom'?customStyle:currentChannelStyle.assetPromptTemplate;
   const promptOptions = useMemo<PromptBuildInput>(() => ({
-    title, script, visualStyle, customStyle, batchSize,
+    title, script, visualStyle:'custom', customStyle:styleDescription, batchSize,
     existingVisuals: assets.map((asset, index) => ({ index, name: asset.name })),
     existingScenes: scenes.map(scene => ({ title: scene.title, narration: scene.narration,
       visualPrompt: scene.visualPrompt, visualIndex: scene.visualIndex })),
-  }), [title, script, visualStyle, customStyle, batchSize, assets, scenes]);
+  }), [title, script, styleDescription, batchSize, assets, scenes]);
   const assetPrompt = useMemo(() => buildAssetGenerationPrompt(promptOptions), [promptOptions]);
-  const proPrompt = useMemo(() => buildProDirectionPrompt(promptOptions), [promptOptions]);
+  const proPrompt = useMemo(() => buildProDirectionPrompt({
+    ...promptOptions,customStyle:channelStyleId==='custom'?customStyle:currentChannelStyle.storyboardPromptTemplate,
+  }), [promptOptions,channelStyleId,customStyle,currentChannelStyle.storyboardPromptTemplate]);
   useEffect(()=>{
     latestProjectStateRef.current={...projectSnapshot,assetPrompt,proPrompt};
   },[projectSnapshot,assetPrompt,proPrompt]);
@@ -323,7 +340,7 @@ export default function StudioPage() {
     useAppStore.getState().reset();
     setTitle('My YouTube Story');
     setActiveTab(1);
-    setVisualStyle('stickman');
+    setVisualStyle('stickman');setChannelStyleId('stickman');
     try {
       const currentDefault = readChannelSubtitleDefault(window.localStorage);
       setSubtitleSettings(currentDefault ?? {...DEFAULT_CHANNEL_SUBTITLES});
@@ -375,7 +392,7 @@ export default function StudioPage() {
       const next = lockDirectionScenes(scenes,plan.scenes);
       if (scenes.some(s=>s.audioUrl) && next.some(s=>!s.audioUrl) &&
         !window.confirm('Changed narration requires new voice generation for affected scenes. Continue?')) return;
-      setTitle(plan.title);setScenes(next);
+      setTitle(plan.title);setScenes(assignSequentialAssets(next,assets));
       if(next.length!==scenes.length || next.some((s,i)=>s.narration!==scenes[i]?.narration)) setSubtitleOverrides(null);
       setApproved(false);setError('');setDirectionWarning('');setDirectionReport(null);
       setLockedDirection(true);
@@ -437,7 +454,8 @@ export default function StudioPage() {
       }
       setVisionMatches([]);
       setLastAppliedVision([]);
-      setAssets(prev => [...prev, ...next]);
+      setAssets(prev=>[...prev,...next]);
+      setScenes(current=>assignSequentialAssets(current,[...assets,...next]));
       setStatus('Imported ' + next.length + ' visual(s). PDF pages stay in their original order.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
