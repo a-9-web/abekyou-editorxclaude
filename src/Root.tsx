@@ -16,7 +16,7 @@ type WideProps = Record<string, unknown>;
 // Remotionのバンドルが期待するregisterRoot()を呼び出す
 const RemotionRoot: React.FC = () => {
   // 複数の解像度とアスペクト比でコンポジションを登録
-  const resolutions: VideoResolution[] = ['720p', '1080p'];
+  const resolutions: VideoResolution[] = ['240p', '360p', '480p', '720p', '1080p'];
   const aspectRatios: VideoAspectRatio[] = ['16:9', '9:16', '1:1'];
   
   return (
