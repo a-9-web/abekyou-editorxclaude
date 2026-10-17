@@ -23,8 +23,24 @@ export interface StoredGeminiKey {
 export type PublicGeminiKey = Omit<StoredGeminiKey,'key'>;
 export const GEMINI_KEY_INTERVAL_MS = 4_500;
 const MAX_KEYS = 30;
-// Accept both legacy AIza and AQ-prefixed Google API keys. The service still validates key eligibility.
-const validKey = /^(?:AIza|AQ)[A-Za-z0-9_-]{20,}$/;
+/**
+ * Google API credentials are opaque. Auth keys now commonly start with "AQ."
+ * and Google may change their encoding again. Validate only safe input shape;
+ * Google's API is the authority on whether a key is legitimate or authorized.
+ * Non-whitespace printable ASCII also prevents CRLF injection into HTTP headers.
+ */
+export function normalizeGeminiKeyInput(input:string):string {
+  let key=input.trim();
+  // Users often paste an entire .env.local assignment instead of just its value.
+  key=key.replace(/^(?:export\s+)?(?:GEMINI_API_KEY|GOOGLE_API_KEY)\s*=\s*/,'').trim();
+  if((key.startsWith('"')&&key.endsWith('"'))||
+      (key.startsWith("'")&&key.endsWith("'")))key=key.slice(1,-1);
+  return key.trim();
+}
+export function isPlausibleGeminiKey(value:string):boolean {
+  // Do not guess the credential's prefix, suffix length, or separator alphabet.
+  return value.length>=16 && value.length<=512 && /^[\x21-\x7e]+$/.test(value);
+}
 const inflight = new Set<string>();
 let serial:Promise<void> = Promise.resolve();
 const envKeyId='env-key';
@@ -75,8 +91,9 @@ export async function listGeminiKeys():Promise<PublicGeminiKey[]>{
   });
 }
 export async function addGeminiKey(value:string,label:string):Promise<PublicGeminiKey>{
-  const secret=value.trim();
-  if(!validKey.test(secret))throw new Error('Gemini API key must start with AIza or AQ and contain at least 20 valid characters after its prefix.');
+  const secret=normalizeGeminiKeyInput(value);
+  if(!isPlausibleGeminiKey(secret))
+    throw new Error('Paste a complete Gemini API key (16–512 characters, no spaces or line breaks).');
   if(!label.trim()||label.trim().length>80)throw new Error('Label must be 1–80 characters.');
   return transaction(async()=>{
     const keys=await loadUnsafe();
