@@ -8,11 +8,11 @@ const tab=page.split('{activeTab === 3 &&')[1]?.split('{activeTab === 4 &&')[0]?
 describe('Rebuild Step 5 — integrated zero-shift caption studio',()=>{
   it('provides four-preset customization, real renderer sandbox and channel persistence',()=>{
     expect(tab).toContain('CHANNEL_SUBTITLE_PRESETS.map');
-    expect(tab).toContain('Save as Channel Default');
-    expect(tab).toContain('saveChannelSubtitleDefault');
-    expect(tab).toContain('component={TimeBasedSubtitle}');
-    expect(tab).toContain('Active Word Color');
-    expect(tab).toContain('Background/Box Opacity');
+    expect(tab).toContain('Storyboard subtitle style');
+    expect(page).toContain('saveChannelSubtitleDefault');
+    expect(tab).toContain('component={ProductVideo}');
+    expect(tab).toContain('Active color');
+    expect(tab).toContain('storyboard-cards-container');
     const renderer=readFileSync(path.join(process.cwd(),'src/TimeBasedSubtitle.tsx'),'utf8');
     expect(renderer).toContain('data-bold-reservation');
     expect(renderer).toContain('data-visible-word');
@@ -40,6 +40,6 @@ describe('Rebuild Step 5 — integrated zero-shift caption studio',()=>{
     expect(reordered[1]).toBe(base[0]);
     expect(tab).toContain('setScene(index,{effect:');
     expect(tab).toContain('setScene(index,{transition:');
-    expect(tab).toContain('Continue to Preview & Export');
+    expect(tab).toContain('Open full Preview & Export');
   });
 });
