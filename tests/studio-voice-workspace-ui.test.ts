@@ -6,12 +6,12 @@ const voice=page.split('{activeTab === 3 &&')[1]?.split('{activeTab === 4 &&')[0
 describe('Voiceover Studio unified workspace',()=>{
   it('displays the three production audio cards and scene controls',()=>{
     expect(voice).toContain('Voiceover Studio');
-    expect(voice).toContain('Scene Narration & Audio Deck');
+    expect(voice).toContain('Storyboard Assembly & Scene Director Deck');
     expect(voice).toContain('Soundtrack & Audio Ambiance');
-    expect(voice).toContain('Generate All Scenes Voiceover');
-    expect(voice).toContain('Regenerate Voice');
-    expect(voice).toContain('Upload Custom Audio');
-    expect(voice).toContain('Continue to Step 5: Timeline & Subtitles');
+    expect(voice).toContain('🎙 Generate All Voiceover');
+    expect(voice).toContain('regenerateSceneVoice(index)');
+    expect(voice).toContain('Upload Voice');
+    expect(voice).toContain('Continue to Preview & Export');
   });
   it('switches provider-specific settings and auditions',()=>{
     expect(voice).toContain("voiceEngine==='kokoro'");
