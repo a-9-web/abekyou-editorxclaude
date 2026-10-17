@@ -24,7 +24,7 @@ export type StudioProjectSummary = Pick<StudioProject, 'slug'|'title'|'createdAt
 
 const FOLDERS = ['transcript', 'assets', 'audio', 'direction', 'exports'] as const;
 const ALLOWED_FIELDS = new Set([
-  'title', 'activeTab', 'script', 'scenes', 'assets', 'subtitleOverrides',
+  'title', 'activeTab', 'pipelineVersion', 'channelStyleId', 'script', 'scenes', 'assets', 'subtitleOverrides',
   'sfxLibrary', 'bgmUrl', 'bgmVolume', 'bgmStartTime', 'bgmEndTime', 'visualStyle', 'customStyle', 'batchSize',
   'subtitleSettings', 'subtitleAccentColor', 'exportResolution',
   'voice', 'voiceEngine', 'kokoroVoice', 'geminiVoiceModel', 'geminiVoiceName',
@@ -87,7 +87,7 @@ async function atomicWrite(file: string, content: string) {
 function baseProject(slug: string, title: string): StudioProject {
   const timestamp = new Date().toISOString();
   return {slug,title,createdAt:timestamp,updatedAt:timestamp,revision:1,
-    activeTab:1,script:'',scenes:[],assets:[],sfxLibrary:[],bgmUrl:'',bgmVolume:0.22,
+    activeTab:1,pipelineVersion:4,script:'',scenes:[],assets:[],sfxLibrary:[],bgmUrl:'',bgmVolume:0.22,
     visualStyle:'stickman',batchSize:20};
 }
 async function writeFiles(project: StudioProject) {
