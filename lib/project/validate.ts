@@ -95,7 +95,7 @@ function limitsFromEnv(): ProjectLimits {
   };
 }
 
-const RESOLUTIONS: readonly string[] = ['720p', '1080p'];
+const RESOLUTIONS: readonly string[] = ['240p','360p','480p','720p', '1080p'];
 const ASPECT_RATIOS: readonly string[] = ['16:9', '9:16', '1:1'];
 const IMAGE_EFFECTS: readonly string[] = ['none', 'kenBurns', 'zoom', 'pan', 'zoomOut', 'pulse'];
 const TRANSITIONS: readonly string[] = [
