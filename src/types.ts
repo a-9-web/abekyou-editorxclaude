@@ -1,6 +1,6 @@
 import type { WordTiming } from '@/lib/studio/word-timings';
 
-export type VideoResolution = '720p' | '1080p';
+export type VideoResolution = '240p' | '360p' | '480p' | '720p' | '1080p';
 export type VideoAspectRatio = '16:9' | '9:16' | '1:1';
 
 export interface ResolutionConfig {
@@ -11,6 +11,21 @@ export interface ResolutionConfig {
 
 // アスペクト比ごとの解像度設定
 export const RESOLUTIONS: Record<VideoResolution, Record<VideoAspectRatio, ResolutionConfig>> = {
+  '480p': {
+    '16:9': { width: 854, height: 480, label: '480p' },
+    '9:16': { width: 480, height: 854, label: '480p vertical' },
+    '1:1': { width: 480, height: 480, label: '480p square' },
+  },
+  '360p': {
+    '16:9': { width: 640, height: 360, label: '360p' },
+    '9:16': { width: 360, height: 640, label: '360p vertical' },
+    '1:1': { width: 360, height: 360, label: '360p square' },
+  },
+  '240p': {
+    '16:9': { width: 426, height: 240, label: '240p' },
+    '9:16': { width: 240, height: 426, label: '240p vertical' },
+    '1:1': { width: 240, height: 240, label: '240p square' },
+  },
   '720p': {
     '16:9': { width: 1280, height: 720, label: '720p (HD)' },
     '9:16': { width: 720, height: 1280, label: '720p (縦型)' },
