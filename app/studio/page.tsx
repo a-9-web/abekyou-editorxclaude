@@ -178,7 +178,7 @@ export default function StudioPage() {
         if(typeof data.bgmStartTime==='number')setBgmStartTime(data.bgmStartTime);
         if(typeof data.bgmEndTime==='number'||data.bgmEndTime===null)setBgmEndTime(data.bgmEndTime as number|null);
         if(data.subtitleSettings)setSubtitleSettings(normalizeChannelSubtitles(data.subtitleSettings));
-        if(data.exportResolution==='720p'||data.exportResolution==='1080p')setExportResolution(data.exportResolution);
+        if(['240p','360p','480p','720p','1080p'].includes(String(data.exportResolution)))setExportResolution(data.exportResolution as VideoResolution);
         if(typeof data.bgmVolume==='number'&&Number.isFinite(data.bgmVolume))setBgmVolume(Math.max(0,Math.min(1,data.bgmVolume)));
         if(typeof data.directorJson==='string')setDirectorJson(data.directorJson);
         if(Array.isArray(data.visionMatches))setVisionMatches(data.visionMatches as VisualSuggestion[]);
@@ -196,7 +196,7 @@ export default function StudioPage() {
           setLastExport({
             url: (data.lastExport as {url:string}).url,
             filename: (data.lastExport as {filename:string}).filename,
-            resolution: (data.lastExport as {resolution?:string}).resolution === '720p' ? '720p' : '1080p',
+            resolution: ['240p','360p','480p','720p','1080p'].includes(String((data.lastExport as {resolution?:string}).resolution)) ? (data.lastExport as {resolution:VideoResolution}).resolution : '1080p',
             timestamp: typeof (data.lastExport as {timestamp?:unknown}).timestamp === 'string'
               ? (data.lastExport as {timestamp:string}).timestamp
               : typeof data.updatedAt === 'string' ? data.updatedAt : new Date().toISOString(),
