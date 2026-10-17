@@ -1203,6 +1203,7 @@ export default function StudioPage() {
               <p className="text-xs font-semibold uppercase tracking-widest text-violet-300">Stage 03 · CapCut AI Storyboard</p>
               <h1 className="mt-2 text-2xl font-bold">Storyboard & Voice</h1>
               <p className="mt-2 text-xs text-slate-400">Narration, visual beats, voice synthesis and subtitles in one workspace. Missing artwork is a safe placeholder.</p>
+              {lockedDirection && <p role="status" className="mt-3 text-xs text-emerald-200">Scene direction is applied. Audio and visual edits save within this project.</p>}
               <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                 <label className="text-xs text-slate-300">Voice persona
                   <select aria-label="Saved voice persona" value={personaSelection} onChange={e=>loadVoicePersona(e.target.value)}
@@ -1549,7 +1550,7 @@ export default function StudioPage() {
               </div>
             </details>
             <footer className="flex flex-wrap items-center justify-between gap-4">
-              <p className="text-sm text-slate-300">{scenes.length} storyboard beats · {seconds.toFixed(1)}s · {unmatched} visuals missing · {unvoiced} voices missing</p>
+              <p className="text-sm text-slate-300">{scenes.length} storyboard beats · {seconds.toFixed(1)}s · {unmatched} visuals missing · {unvoiced} voices missing · {missingSfx} unmatched SFX cues</p>
               <button type="button" disabled={busy||!scenes.length} onClick={()=>setActiveTab(4)} className="liquid-btn-primary px-6 py-3 text-sm">Continue to Preview & Export →</button>
             </footer>
           </div>}
