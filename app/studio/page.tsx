@@ -510,7 +510,7 @@ export default function StudioPage() {
       
       setStatus('Populated '+next.length+' storyboard beats. Review narration and record voice in Stage 3.');
        return true;
-    }catch(e){setError(e instanceof Error?e.message:String(e));}
+    }catch(e){setError(e instanceof Error?e.message:String(e));return false;}
   };
     const moveAsset = (from: number, to: number) => {
     if (from === to || from < 0 || to < 0 || from >= assets.length || to >= assets.length) return;
