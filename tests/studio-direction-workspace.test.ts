@@ -18,9 +18,9 @@ describe('Unified Direction workspace composition',()=>{
     expect(direction).toContain('Approve & Apply AI Direction');
   });
   it('keeps scene plan summary and pending variation uploads visible in Tab 3',()=>{
-    expect(direction).toContain('Locked Scene Plan Preview');
+    expect(direction).toContain('Storyboard & Voice');
     expect(direction).toContain('PendingAssetDropZone');
-    expect(direction).toContain('Continue to Step 4: Voiceover');
+    expect(direction).toContain('Continue to Preview & Export');
     expect(direction).not.toContain('Optional AI Visual Inspector');
     expect(direction).not.toContain('Dual-Mode Direction Engine');
   });
