@@ -1079,7 +1079,7 @@ export default function StudioPage() {
                             </div>
                             {narratorPanel==='voiceover'?<>
                               <p className="mt-3 text-xs text-slate-400">My Voices</p>
-                              <select aria-label="Narrator voice choice" value={selectedVoiceChoice} onChange={e=>setSelectedVoiceChoice(e.target.value)}
+                              <select aria-label="Narrator voice choice" value={selectedVoiceChoice} onChange={e=>{setSelectedVoiceChoice(e.target.value);if(voiceProfiles.some(p=>p.name===e.target.value))loadVoicePersona(e.target.value);}}
                                 className="studio-step-input mt-2 w-full p-2 text-xs">
                                 <option value="">Choose narrator…</option>
                                 {voiceProfiles.map(profile=><option key={profile.name} value={profile.name}>{profile.name}</option>)}
@@ -1090,6 +1090,49 @@ export default function StudioPage() {
                                   <option value="kokoro:am_adam">Adam</option><option value="kokoro:bf_emma">Emma</option>
                                 </optgroup>
                               </select>
+                              <details className="mt-3 rounded-xl border border-white/10 p-3">
+                                <summary className="cursor-pointer text-xs text-indigo-200">Voice engine & save my voice</summary>
+                                <div className="mt-3 space-y-2">
+                                  <label className="block text-xs">Engine
+                                    <select aria-label="Narrator engine" value={voiceEngine} onChange={e=>setVoiceEngine(e.target.value as VoiceEngine)}
+                                      className="studio-step-input mt-1 block w-full p-2 text-xs">
+                                      <option value="gemini">Gemini 3.8 Flash TTS</option><option value="kokoro">Kokoro 82M</option><option value="edge">Edge-TTS</option>
+                                    </select>
+                                  </label>
+                                  {voiceEngine==='gemini' && <>
+                                    <label className="block text-xs">Model
+                                      <select aria-label="Narrator Gemini model" value={geminiVoiceModel} onChange={e=>setGeminiVoiceModel(e.target.value)}
+                                        className="studio-step-input mt-1 block w-full p-2 text-xs">
+                                        <option value="gemini-3.8-flash-tts">Gemini 3.8 Flash TTS</option><option value="gemini-3.8-flash-lite-tts">Flash-Lite</option>
+                                      </select></label>
+                                    <label className="block text-xs">Actor
+                                      <select aria-label="Narrator Gemini actor" value={geminiVoiceName} onChange={e=>setGeminiVoiceName(e.target.value)}
+                                        className="studio-step-input mt-1 block w-full p-2 text-xs">
+                                        {['Charon','Puck','Kore','Zephyr','Fenrir'].map(v=><option key={v} value={v}>{v}</option>)}
+                                      </select></label>
+                                    <label className="block text-xs">Delivery notes
+                                      <textarea aria-label="Narrator delivery notes" rows={3} value={geminiVoiceStyle}
+                                        onChange={e=>setGeminiVoiceStyle(e.target.value)} className="studio-step-input mt-1 w-full p-2 text-xs"/>
+                                    </label>
+                                  </>}
+                                  {voiceEngine==='kokoro' && <label className="block text-xs">Kokoro voice
+                                    <select aria-label="Narrator Kokoro voice" value={kokoroVoice} onChange={e=>setKokoroVoice(e.target.value as KokoroVoice)}
+                                      className="studio-step-input mt-1 block w-full p-2 text-xs">
+                                      <option value="am_adam">Adam</option><option value="bf_emma">Emma</option>
+                                      <option value="af_heart">Heart</option><option value="am_michael">Michael</option>
+                                    </select></label>}
+                                  {voiceEngine==='edge' && <label className="block text-xs">Edge voice
+                                    <select aria-label="Narrator Edge voice" value={voice} onChange={e=>setVoice(e.target.value)}
+                                      className="studio-step-input mt-1 block w-full p-2 text-xs">
+                                      {VOICES.map(([v,n])=><option key={v} value={v}>{n}</option>)}
+                                    </select></label>}
+                                  <label className="block text-xs">My Voice profile name
+                                    <input aria-label="Name voice profile" value={personaName} maxLength={60} onChange={e=>setPersonaName(e.target.value)}
+                                      className="studio-step-input mt-1 block w-full p-2 text-xs" placeholder="Warm storyteller"/>
+                                  </label>
+                                  <button type="button" onClick={saveVoicePersona} className="rounded-lg border border-indigo-400/30 px-3 py-2 text-xs text-indigo-200">Save Voice Persona</button>
+                                </div>
+                              </details>
                               <label className="mt-3 flex items-center gap-2 text-xs text-slate-300">
                                 <input type="checkbox" checked={narratorApplyAll} onChange={e=>setNarratorApplyAll(e.target.checked)}/> Apply to all scenes
                               </label>
