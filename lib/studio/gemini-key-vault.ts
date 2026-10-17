@@ -39,7 +39,7 @@ export function normalizeGeminiKeyInput(input:string):string {
 }
 export function isPlausibleGeminiKey(value:string):boolean {
   // Do not guess the credential's prefix, suffix length, or separator alphabet.
-  return value.length>=16 && value.length<=512 && /^[\x21-\x7e]+$/.test(value);
+  return value.length>=20 && value.length<=512 && /^[\x21-\x7e]+$/.test(value);
 }
 const inflight = new Set<string>();
 let serial:Promise<void> = Promise.resolve();
@@ -93,7 +93,7 @@ export async function listGeminiKeys():Promise<PublicGeminiKey[]>{
 export async function addGeminiKey(value:string,label:string):Promise<PublicGeminiKey>{
   const secret=normalizeGeminiKeyInput(value);
   if(!isPlausibleGeminiKey(secret))
-    throw new Error('Paste a complete Gemini API key (16–512 characters, no spaces or line breaks).');
+    throw new Error('Paste a complete Gemini API key (20–512 characters, no spaces or line breaks).');
   if(!label.trim()||label.trim().length>80)throw new Error('Label must be 1–80 characters.');
   return transaction(async()=>{
     const keys=await loadUnsafe();
