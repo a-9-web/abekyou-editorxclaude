@@ -5,7 +5,7 @@ import type { VideoResolution } from '@/src/types';
 /** A Studio export can write only into its existing project's exports directory. */
 export function studioExportTarget(slugInput: string, resolution: VideoResolution) {
   const slug = safeProjectSlug(slugInput);
-  if (resolution !== '720p' && resolution !== '1080p') throw new Error('Unsupported Studio export resolution.');
+  if (!['240p','360p','480p','720p','1080p'].includes(resolution)) throw new Error('Unsupported Studio export resolution.');
   const filename = 'final_' + slug + '_' + resolution + '.mp4';
   return {
     slug, filename,
