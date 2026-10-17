@@ -937,7 +937,7 @@ export default function StudioPage() {
                 <span className="liquid-glass-card rounded-full px-3 py-2 text-xs text-slate-200"><strong>{script.length}</strong> characters</span>
               </div>
               <p className="mt-5 rounded-xl border border-indigo-400/15 bg-indigo-500/[0.06] p-4 text-sm leading-relaxed text-indigo-100/85">
-                Write or paste your full script here. Scene splitting and visual indexing happen in Step 3 (Direction) before voice generation so your audio is never overwritten.
+                Write or paste your full script here. Scene splitting and visual indexing happen in Stage 3 (Storyboard) before voice generation so your audio is never overwritten.
               </p>
             </div>
             <aside className="liquid-glass-panel flex h-fit flex-col gap-6 p-5 sm:p-7" aria-label="Global style and batch identity">
@@ -949,7 +949,7 @@ export default function StudioPage() {
               <label className="block text-sm font-medium text-slate-200" htmlFor="studio-visual-style">
                 Visual Style
                 <select id="studio-visual-style" value={normalizeVisualStyle(visualStyle)}
-                  onChange={e => { setVisualStyle(e.target.value as VisualStyleId); setApproved(false); }}
+                  onChange={e => { setVisualStyle(e.target.value as VisualStyleId); if(e.target.value!=='custom')setChannelStyleId(e.target.value); setApproved(false); }}
                   className="studio-step-input mt-2 px-4 py-3.5 text-sm">
                   {VISUAL_STYLE_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
                 </select>
@@ -1009,12 +1009,71 @@ export default function StudioPage() {
               </div>
               <button type="button" onClick={() => setActiveTab(2)} disabled={busy || !hydrated}
                 className="liquid-btn-primary mt-auto w-full px-5 py-3.5 text-sm">
-                Save & Continue to Assets →
+                Continue to Assets & Prompts →
               </button>
             </aside>
           </section>
           </div>}
           {activeTab === 2 && <div role="tabpanel" id="studio-step-panel-2" aria-labelledby="studio-step-tab-2" className="space-y-5">
+            <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Dynamic Channel Style Manager">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><p className="text-xs font-semibold uppercase tracking-widest text-cyan-300">Stage 02 · Your channel identity</p>
+                  <h2 className="mt-2 text-xl font-semibold text-white">Dynamic Channel Style Manager</h2>
+                  <p className="mt-2 text-xs text-slate-400">Edit reusable master image and storyboard instructions. Templates are saved to public/storage/channel_styles.json.</p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={styleSaving||channelStyles.length>=40} onClick={addChannelStyle}
+                    className="rounded-xl border border-white/15 px-4 py-2.5 text-xs text-indigo-200">+ New Channel Style</button>
+                  <button type="button" disabled={styleSaving} onClick={()=>void persistChannelStyles()}
+                    className="liquid-btn-primary px-5 py-2.5 text-xs">{styleSaving?'Saving…':'Save Style Templates'}</button>
+                </div>
+              </div>
+              <label className="mt-5 block text-sm text-slate-200">Active Channel Style
+                <select aria-label="Active Channel Style" value={currentChannelStyle.id}
+                  onChange={e=>{setChannelStyleId(e.target.value);setApproved(false);}} className="studio-step-input mt-2 w-full p-3">
+                  {channelStyles.map(style=><option key={style.id} value={style.id}>{style.name}</option>)}
+                </select>
+              </label>
+              <label className="mt-4 block text-xs text-slate-300">Style Name
+                <input aria-label="Channel style name" maxLength={80} value={currentChannelStyle.name}
+                  onChange={e=>editChannelStyle('name',e.target.value)} className="studio-step-input mt-2 w-full p-3"/>
+              </label>
+              <div className="mt-4 grid gap-4 lg:grid-cols-2">
+                <label className="text-xs text-slate-300">Asset Batch Master Prompt Template
+                  <textarea aria-label="Asset prompt template" rows={6} maxLength={6000} value={currentChannelStyle.assetPromptTemplate}
+                    onChange={e=>editChannelStyle('assetPromptTemplate',e.target.value)}
+                    className="studio-step-input mt-2 w-full p-3 text-xs leading-relaxed"/>
+                </label>
+                <label className="text-xs text-slate-300">Storyboard Breakdown Master Prompt Template
+                  <textarea aria-label="Storyboard prompt template" rows={6} maxLength={6000} value={currentChannelStyle.storyboardPromptTemplate}
+                    onChange={e=>editChannelStyle('storyboardPromptTemplate',e.target.value)}
+                    className="studio-step-input mt-2 w-full p-3 text-xs leading-relaxed"/>
+                </label>
+              </div>
+              <label className="mt-4 block text-xs text-slate-300">Visual batch size
+                <select aria-label="Asset generation batch size" value={batchSize==='all'?'all':String(batchSize)}
+                  onChange={e=>setBatchSize(normalizeBatchSize(e.target.value))} className="studio-step-input mt-2 w-full p-3">
+                  {[10,20,25,30,40].map(n=><option key={n} value={n}>{n} visuals</option>)}
+                  {typeof batchSize==='number'&&![10,20,25,30,40].includes(batchSize)&&<option value={String(batchSize)}>{batchSize} custom</option>}
+                  <option value="all">All required visuals</option>
+                </select>
+              </label>
+            </section>
+            <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Storyboard Breakdown Prompt">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><p className="text-xs font-semibold uppercase tracking-widest text-violet-300">Prompt 2 · Same AI chat thread</p>
+                  <h2 className="mt-2 text-xl font-semibold">Storyboard Breakdown Prompt</h2>
+                  <p className="mt-2 text-xs text-slate-400">After generating asset batches, paste this into the same ChatGPT or Gemini thread. It reuses global image indices and requests an importable Director JSON plan.</p>
+                </div>
+                <CopyPromptButton value={proPrompt} label="Copy Storyboard Breakdown Prompt" disabled={!script.trim()} onError={setError}/>
+              </div>
+              <details className="mt-4 rounded-xl border border-white/10 p-3">
+                <summary className="cursor-pointer text-xs text-indigo-200">Preview storyboard prompt JSON instructions</summary>
+                <textarea readOnly value={proPrompt} aria-label="Storyboard Breakdown Prompt Preview" rows={10}
+                  className="studio-step-input mt-3 w-full p-3 font-mono text-xs"/>
+              </details>
+            </section>
+
             <div className="liquid-glass-panel p-5 sm:p-7">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
@@ -1049,12 +1108,12 @@ export default function StudioPage() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="max-w-2xl">
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">01 / Generate</p>
-                  <h2 id="studio-asset-prompt-heading" className="mt-2 text-xl font-semibold text-white">Master visual prompt</h2>
+                  <h2 id="studio-asset-prompt-heading" className="mt-2 text-xl font-semibold text-white">Prompt 1 — Asset Batch Prompt</h2>
                   <p className="mt-2 text-sm leading-relaxed text-slate-400">
                     Copy the locked style and character bible to ChatGPT, Gemini or another image tool. Keep the global image numbering consistent across batches and export 16:9 artwork.
                   </p>
                 </div>
-                <CopyPromptButton value={assetPrompt} label="Copy Master Asset Prompt" disabled={!script.trim()} onError={setError} />
+                <CopyPromptButton value={assetPrompt} label="Copy Asset Batch Prompt" disabled={!script.trim()} onError={setError} />
               </div>
               {!script.trim() && <p role="status" className="mt-4 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-3 text-sm text-amber-100">Add a narration script in Step 1 to unlock the generation prompt.</p>}
               <details className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-300">
@@ -1135,7 +1194,7 @@ export default function StudioPage() {
             <div className="flex flex-wrap items-center justify-between gap-4 px-1">
               <p className="max-w-xl text-xs text-slate-400">Your library and asset order are saved with this project. The next step maps your visuals to narrated scenes; generating new timed cuts still requires Direction approval.</p>
               <button type="button" disabled={busy || !hydrated} onClick={() => setActiveTab(3)}
-                className="liquid-btn-primary px-6 py-3 text-sm">Continue to Direction →</button>
+                className="liquid-btn-primary px-6 py-3 text-sm">Continue to Storyboard →</button>
             </div>
           </div>}
 
