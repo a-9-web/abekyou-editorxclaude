@@ -889,7 +889,7 @@ export default function StudioPage() {
           <div>
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-indigo-300">AI video production pipeline</p>
             <h2 className="mt-1 text-lg font-medium text-white">
-              Step {activeTab} of 6 <span className="text-slate-500">/</span> {STUDIO_STEPS[activeTab-1].title}
+              Step {activeTab} of {STUDIO_STEPS.length} <span className="text-slate-500">/</span> {STUDIO_STEPS[activeTab-1].title}
             </h2>
           </div>
           <span className="liquid-glass-card rounded-full px-4 py-2 text-xs text-slate-400">
