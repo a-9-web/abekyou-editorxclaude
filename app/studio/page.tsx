@@ -993,189 +993,129 @@ export default function StudioPage() {
             </section>
           </div>}
           {activeTab === 2 && <div role="tabpanel" id="studio-step-panel-2" aria-labelledby="studio-step-tab-2" className="space-y-5">
-            <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Dynamic Channel Style Manager">
+            <header className="px-1">
+              <p className="text-xs font-semibold uppercase tracking-widest text-indigo-300">Stage 02 · Creator toolkit</p>
+              <h1 className="mt-2 text-3xl font-bold text-white">Assets & Prompts</h1>
+              <p className="mt-2 text-sm text-slate-400">Choose a visual identity, create image batches, upload them in order, and import a compact storyboard breakdown.</p>
+            </header>
+            <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Style & Asset Batch Prompt">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><p className="text-xs font-semibold uppercase tracking-widest text-cyan-300">Stage 02 · Your channel identity</p>
-                  <h2 className="mt-2 text-xl font-semibold text-white">Dynamic Channel Style Manager</h2>
-                  <p className="mt-2 text-xs text-slate-400">Edit reusable master image and storyboard instructions. Templates are saved to public/storage/channel_styles.json.</p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button type="button" disabled={styleSaving||channelStyles.length>=40} onClick={addChannelStyle}
-                    className="rounded-xl border border-white/15 px-4 py-2.5 text-xs text-indigo-200">+ New Channel Style</button>
-                  <button type="button" disabled={styleSaving} onClick={()=>void persistChannelStyles()}
-                    className="liquid-btn-primary px-5 py-2.5 text-xs">{styleSaving?'Saving…':'Save Style Templates'}</button>
-                </div>
+                <div><p className="text-xs font-semibold uppercase tracking-widest text-indigo-300">01 · Define visual identity</p>
+                  <h2 className="mt-2 text-xl font-semibold">Style & Asset Batch Prompt</h2></div>
+                <CopyPromptButton value={assetPrompt} label="Copy Asset Batch Prompt" disabled={!script.trim()} onError={setError}/>
               </div>
-              <label className="mt-5 block text-sm text-slate-200">Active Channel Style
-                <select aria-label="Active Channel Style" value={currentChannelStyle.id}
-                  onChange={e=>{setChannelStyleId(e.target.value);setApproved(false);}} className="studio-step-input mt-2 w-full p-3">
-                  {channelStyles.map(style=><option key={style.id} value={style.id}>{style.name}</option>)}
-                </select>
-              </label>
-              <label className="mt-4 block text-xs text-slate-300">Style Name
-                <input aria-label="Channel style name" maxLength={80} value={currentChannelStyle.name}
-                  onChange={e=>editChannelStyle('name',e.target.value)} className="studio-step-input mt-2 w-full p-3"/>
-              </label>
-              <div className="mt-4 grid gap-4 lg:grid-cols-2">
-                <label className="text-xs text-slate-300">Asset Batch Master Prompt Template
-                  <textarea aria-label="Asset prompt template" rows={6} maxLength={6000} value={currentChannelStyle.assetPromptTemplate}
-                    onChange={e=>editChannelStyle('assetPromptTemplate',e.target.value)}
-                    className="studio-step-input mt-2 w-full p-3 text-xs leading-relaxed"/>
+              <div className="mt-5 grid gap-4 md:grid-cols-[minmax(0,1fr)_auto_auto] md:items-end">
+                <label className="text-xs text-slate-300">Channel Style
+                  <select aria-label="Active Channel Style" value={channelStyleId}
+                    onChange={e=>{setChannelStyleId(e.target.value);setStyleDraft(null);setStyleDeleteConfirmation(null);setApproved(false);}}
+                    className="studio-step-input mt-2 block w-full p-3">
+                    {channelStyles.map(x=><option key={x.id} value={x.id}>{x.name}</option>)}
+                  </select>
                 </label>
-                <label className="text-xs text-slate-300">Storyboard Breakdown Master Prompt Template
-                  <textarea aria-label="Storyboard prompt template" rows={6} maxLength={6000} value={currentChannelStyle.storyboardPromptTemplate}
-                    onChange={e=>editChannelStyle('storyboardPromptTemplate',e.target.value)}
-                    className="studio-step-input mt-2 w-full p-3 text-xs leading-relaxed"/>
+                <button type="button" disabled={styleSaving||channelStyles.length>=40} onClick={addChannelStyle}
+                  className="rounded-xl border border-indigo-400/25 px-4 py-3 text-xs text-indigo-200">Add New Channel Style</button>
+                <button type="button" disabled={styleSaving} onClick={()=>{setStyleDraft({...currentChannelStyle});setStyleDeleteConfirmation(null);}}
+                  className="rounded-xl border border-white/20 px-4 py-3 text-xs text-slate-200">Edit Style</button>
+              </div>
+              {styleDraft && <div className="mt-5 rounded-2xl border border-violet-400/25 bg-violet-500/[0.05] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h3 className="font-semibold text-violet-200">Unsaved style draft</h3>
+                  <span className="text-xs text-slate-400">Changes exist only in memory until saved</span>
+                </div>
+                <label className="mt-4 block text-xs text-slate-300">Style name
+                  <input aria-label="Draft style name" value={styleDraft.name} maxLength={80} onChange={e=>editChannelStyle('name',e.target.value)}
+                    className="studio-step-input mt-2 block w-full p-3"/>
                 </label>
-              </div>
-              <label className="mt-4 block text-xs text-slate-300">Visual batch size
-                <select aria-label="Asset generation batch size" value={batchSize==='all'?'all':String(batchSize)}
-                  onChange={e=>setBatchSize(normalizeBatchSize(e.target.value))} className="studio-step-input mt-2 w-full p-3">
-                  {[10,20,25,30,40].map(n=><option key={n} value={n}>{n} visuals</option>)}
-                  {typeof batchSize==='number'&&![10,20,25,30,40].includes(batchSize)&&<option value={String(batchSize)}>{batchSize} custom</option>}
-                  <option value="all">All required visuals</option>
-                </select>
-              </label>
-            </section>
-            <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Storyboard Breakdown Prompt">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div><p className="text-xs font-semibold uppercase tracking-widest text-violet-300">Prompt 2 · Same AI chat thread</p>
-                  <h2 className="mt-2 text-xl font-semibold">Storyboard Breakdown Prompt</h2>
-                  <p className="mt-2 text-xs text-slate-400">After generating asset batches, paste this into the same ChatGPT or Gemini thread. It reuses global image indices and requests an importable Director JSON plan.</p>
-                </div>
-                <CopyPromptButton value={proPrompt} label="Copy Storyboard Breakdown Prompt" disabled={!script.trim()} onError={setError}/>
-              </div>
-              <details className="mt-4 rounded-xl border border-white/10 p-3">
-                <summary className="cursor-pointer text-xs text-indigo-200">Preview storyboard prompt JSON instructions</summary>
-                <textarea readOnly value={proPrompt} aria-label="Storyboard Breakdown Prompt Preview" rows={10}
-                  className="studio-step-input mt-3 w-full p-3 font-mono text-xs"/>
-              </details>
-            </section>
-
-            <div className="liquid-glass-panel p-5 sm:p-7">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Step 02 · Visual library</p>
-                  <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">Build your visual world.</h1>
-                  <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-400">
-                    Generate images using a consistent art direction, import your visuals, then organize the sequence before Direction.
-                  </p>
-                </div>
-                <span className="liquid-glass-card rounded-full px-4 py-2 text-xs text-indigo-200">{assets.length} imported visuals</span>
-              </div>
-              <div className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Asset workflow status">
-                <div className="liquid-glass-card p-4">
-                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Visual identity</p>
-                  <p className="mt-2 text-sm font-semibold text-white">{VISUAL_STYLE_OPTIONS.find(option => option.id === normalizeVisualStyle(visualStyle))?.label ?? 'Custom'}</p>
-                  <p className="mt-1 text-xs text-slate-400">Set in Script & Style</p>
-                </div>
-                <div className="liquid-glass-card p-4">
-                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Generation batch</p>
-                  <p className="mt-2 text-sm font-semibold text-white">{batchSize === 'all' ? 'All required visuals' : batchSize + ' visuals'}</p>
-                  <p className="mt-1 text-xs text-slate-400">Includes physical variations</p>
-                </div>
-                <div className="liquid-glass-card p-4">
-                  <p className="text-[11px] uppercase tracking-wider text-slate-400">Awaiting variations</p>
-                  <p className="mt-2 text-sm font-semibold text-white">{scenes.reduce((sum,scene) => sum + (scene.pendingAssets?.length ?? 0),0)} slots</p>
-                  <p className="mt-1 text-xs text-slate-400">Reserved by Direction</p>
-                </div>
-              </div>
-            </div>
-
-            <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="studio-asset-prompt-heading">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="max-w-2xl">
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">01 / Generate</p>
-                  <h2 id="studio-asset-prompt-heading" className="mt-2 text-xl font-semibold text-white">Prompt 1 — Asset Batch Prompt</h2>
-                  <p className="mt-2 text-sm leading-relaxed text-slate-400">
-                    Copy the locked style and character bible to ChatGPT, Gemini or another image tool. Keep the global image numbering consistent across batches and export 16:9 artwork.
-                  </p>
-                </div>
-                <CopyPromptButton value={assetPrompt} label="Copy Asset Batch Prompt" disabled={!script.trim()} onError={setError} />
-              </div>
-              {!script.trim() && <p role="status" className="mt-4 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-3 text-sm text-amber-100">Add a narration script in Step 1 to unlock the generation prompt.</p>}
-              <details className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-300">
-                <summary className="cursor-pointer font-medium text-indigo-200">Preview complete generation instructions</summary>
-                <textarea readOnly value={assetPrompt} aria-label="Master asset prompt preview" rows={12}
-                  className="mt-3 w-full rounded-lg border border-white/15 bg-black/20 p-3 font-mono text-xs text-slate-200" />
-              </details>
-              <p className="mt-3 text-xs leading-relaxed text-slate-500">External image tools can return fewer images than requested. Continue the numbering in the next batch; digital camera movement does not require extra artwork.</p>
-            </section>
-
-            <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="studio-asset-import-heading">
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">02 / Import</p>
-                  <h2 id="studio-asset-import-heading" className="mt-2 text-xl font-semibold text-white">Project media library</h2>
-                  <p className="mt-2 text-sm text-slate-400">PDF slides are expanded into images. Files are saved inside this project’s asset folder.</p>
-                </div>
-                <span className="text-xs text-slate-400">{assets.length} file{assets.length===1?'':'s'} ready</span>
-              </div>
-              <label className={"mt-5 flex cursor-pointer flex-col items-center rounded-2xl border-2 border-dashed p-8 text-center transition-colors " +
-                (busy ? 'cursor-not-allowed border-white/10 opacity-50' : 'border-indigo-400/30 bg-indigo-500/[0.06] hover:border-indigo-300/60 hover:bg-indigo-500/10')}>
-                <span aria-hidden="true" className="mb-3 grid size-12 place-items-center rounded-2xl border border-indigo-400/30 bg-indigo-500/15 text-2xl text-indigo-200">+</span>
-                <span className="text-base font-semibold text-indigo-100">Choose PDFs or images (multiple supported)</span>
-                <span className="mt-2 text-xs text-slate-400">PNG, JPG, WebP, GIF or PDF · select multiple files in one batch</span>
-                <input disabled={busy} type="file" multiple accept=".pdf,application/pdf,image/png,image/jpeg,image/webp,image/gif" className="sr-only"
-                  onChange={e => { void addVisuals(e.target.files); e.currentTarget.value = ''; }} />
-              </label>
-              {assets.length === 0 ? <div className="mt-5 rounded-xl border border-white/10 bg-white/[0.02] px-5 py-8 text-center">
-                <p className="text-sm font-medium text-slate-200">No artwork imported yet</p>
-                <p className="mt-2 text-xs text-slate-400">Start with the master prompt above, then import your generated images or slides.</p>
-              </div> : <div className="mt-6">
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-white">Ordered visual sequence</h3>
-                    <p className="mt-1 text-xs text-slate-400">Drag cards, use arrow buttons or choose an exact position. Scene mappings update when images move.</p>
-                  </div>
-                  <span className="text-xs text-slate-500">Sequence positions start at 1</span>
-                </div>
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
-                  {assets.map((asset, i) => <div key={asset.url + i}
-                    draggable={!busy}
-                    onDragStart={event => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(i)); setDraggedAsset(i); }}
-                    onDragOver={event => event.preventDefault()}
-                    onDrop={event => { event.preventDefault(); const data = Number(event.dataTransfer.getData('text/plain')); const from = draggedAsset ?? (Number.isInteger(data) ? data : null); if (from !== null) moveAsset(from, i); setDraggedAsset(null); }}
-                    onDragEnd={() => setDraggedAsset(null)}
-                    className="group min-w-0 overflow-hidden rounded-2xl border border-white/10 bg-white/[0.04] transition-colors hover:border-indigo-400/35">
-                    <div className="relative bg-black/30">
-                      <img src={asset.url} alt={asset.name} loading="lazy" draggable={false} className="aspect-video w-full object-cover" />
-                      <span className="absolute left-2 top-2 rounded-md border border-white/20 bg-black/75 px-2 py-1 text-xs font-semibold text-white">#{i+1}</span>
-                    </div>
-                    <p title={asset.name} className="truncate px-3 pt-3 text-xs font-medium text-slate-200">{asset.name}</p>
-                    <div className="mt-2 flex items-center justify-between gap-1 border-t border-white/10 px-2 py-2">
-                      <button type="button" disabled={busy || i===0} onClick={() => moveAsset(i,i-1)} className="rounded-md px-2 py-1 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-30" aria-label={'Move ' + asset.name + ' earlier'}>←</button>
-                      <button type="button" disabled={busy || i===assets.length-1} onClick={() => moveAsset(i,i+1)} className="rounded-md px-2 py-1 text-xs text-slate-200 hover:bg-white/10 disabled:opacity-30" aria-label={'Move ' + asset.name + ' later'}>→</button>
-                      <label className="flex items-center gap-1 text-[10px] text-slate-400" title="Move image directly to any position">#
-                        <select aria-label={'Move ' + asset.name + ' to position'} disabled={busy} value={i} onChange={e => moveAsset(i,Number(e.target.value))} className="w-11 rounded bg-[#252936] p-1 text-xs text-white">
-                          {assets.map((_, p) => <option key={p} value={p}>{p+1}</option>)}
-                        </select>
-                      </label>
-                      <button type="button" disabled={busy} onClick={() => removeAsset(i)} className="rounded-md px-2 py-1 text-xs text-rose-300 hover:bg-rose-500/10 disabled:opacity-30" aria-label={'Remove ' + asset.name}>×</button>
-                    </div>
-                  </div>)}
+                <label className="mt-4 block text-xs text-slate-300">Asset Batch Master Prompt Template
+                  <textarea aria-label="Draft asset prompt template" value={styleDraft.assetPromptTemplate} onChange={e=>editChannelStyle('assetPromptTemplate',e.target.value)}
+                    rows={5} maxLength={6000} className="studio-step-input mt-2 w-full p-3 text-xs"/>
+                </label>
+                <label className="mt-4 block text-xs text-slate-300">Storyboard Instructions · Scene cuts and sub-scenes
+                  <textarea aria-label="Draft storyboard prompt template" value={styleDraft.storyboardPromptTemplate} onChange={e=>editChannelStyle('storyboardPromptTemplate',e.target.value)}
+                    rows={5} maxLength={6000} className="studio-step-input mt-2 w-full p-3 text-xs"/>
+                </label>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button type="button" disabled={styleSaving||!styleDraft.name.trim()||!styleDraft.assetPromptTemplate.trim()||!styleDraft.storyboardPromptTemplate.trim()}
+                    onClick={()=>void saveStyleDraft()} className="liquid-btn-primary px-5 py-3 text-xs">Save Style</button>
+                  <button type="button" disabled={styleSaving} onClick={()=>void saveStyleDraft()}
+                    className="rounded-xl border border-indigo-400/30 px-4 py-3 text-xs text-indigo-200">Save Template as Style Default</button>
+                  <button type="button" onClick={()=>setStyleDraft(null)} className="rounded-xl border border-white/20 px-4 py-3 text-xs text-slate-300">Cancel Draft</button>
                 </div>
               </div>}
+              {!DEFAULT_CHANNEL_STYLES.some(style=>style.id===channelStyleId) && <div className="mt-4 flex flex-wrap items-center gap-3">
+                <button type="button" disabled={styleSaving} onClick={()=>void deleteChannelStyle(channelStyleId)}
+                  className="rounded-xl border border-rose-400/30 px-4 py-2 text-xs text-rose-300">
+                  {styleDeleteConfirmation===channelStyleId?'Confirm Delete?':'Trash · Delete Custom Style'}
+                </button>
+                {styleDeleteConfirmation===channelStyleId && <button type="button" onClick={()=>setStyleDeleteConfirmation(null)} className="text-xs text-slate-300 underline">Cancel deletion</button>}
+              </div>}
+              <label className="mt-5 block text-xs text-slate-300">Images per batch
+                <select aria-label="Asset generation batch size" value={batchSize==='all'?'all':String(batchSize)}
+                  onChange={e=>setBatchSize(normalizeBatchSize(e.target.value))} className="studio-step-input mt-2 block w-full p-3">
+                  {[10,20,25,30,40].map(n=><option value={n} key={n}>{n} visuals</option>)}
+                  {typeof batchSize==='number'&&![10,20,25,30,40].includes(batchSize)&&<option value={String(batchSize)}>{batchSize} custom</option>}
+                  <option value="all">All required images</option>
+                </select>
+              </label>
+              <details className="mt-4 rounded-xl border border-white/10 p-3">
+                <summary className="cursor-pointer text-sm text-indigo-200">Preview asset generation prompt</summary>
+                <textarea readOnly value={assetPrompt} aria-label="Master asset prompt preview" rows={9} className="studio-step-input mt-3 w-full p-3 font-mono text-xs"/>
+              </details>
             </section>
-
-            {scenes.some(scene => scene.pendingAssets?.length) && <section className="liquid-glass-panel p-5 sm:p-7" aria-labelledby="studio-pending-assets-heading">
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-300">03 / Complete</p>
-              <h2 id="studio-pending-assets-heading" className="mt-2 text-xl font-semibold text-white">Pending recommended visual assets</h2>
-              <p className="mt-2 text-sm text-slate-400">Upload each variation into its reserved scene slot. Expected global indices are labels, not empty positions inserted into your current library.</p>
-              <div className="mt-5 grid gap-3 lg:grid-cols-2">
-                {scenes.flatMap((scene,index) => (scene.pendingAssets ?? []).map(slot => (
-                  <PendingAssetDropZone key={slot.id} slot={slot} sceneLabel={'Scene ' + (index+1)}
-                    disabled={busy} onUpload={file => uploadPendingVariation(scene.id,slot.id,file)} />
-                )))}
+            <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Sequential Asset Uploader">
+              <p className="text-xs font-semibold uppercase tracking-widest text-cyan-300">02 · Ingest visuals</p>
+              <h2 className="mt-2 text-xl font-semibold">Sequential Asset Uploader</h2>
+              <p className="mt-2 text-xs text-slate-400">Images and expanded PDF pages are stored in public/projects/{projectSlug||'<slug>'}/assets/. Visual indices begin at #0.</p>
+              <label onDragOver={e=>{e.preventDefault();setAssetDragOver(true);}}
+                onDragLeave={e=>{e.preventDefault();setAssetDragOver(false);}}
+                onDrop={e=>{e.preventDefault();setAssetDragOver(false);void addVisuals(e.dataTransfer.files);}}
+                className={'mt-5 flex min-h-32 cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center text-sm '+(assetDragOver?'border-indigo-300 bg-indigo-500/20':'border-indigo-500/35 bg-indigo-500/[0.04]')}>
+                <span className="text-lg">＋</span>
+                <span className="mt-2 font-semibold text-indigo-200">Drop visual files or click to upload</span>
+                <span className="mt-1 text-xs text-slate-400">PNG · JPEG · WebP · PDF (pages imported sequentially)</span>
+                <input aria-label="Upload sequential assets" type="file" multiple accept=".pdf,image/png,image/jpeg,image/webp" disabled={busy}
+                  className="sr-only" onChange={e=>{void addVisuals(e.target.files);e.currentTarget.value='';}}/>
+              </label>
+              <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                {assets.map((asset,i)=><div key={asset.url+i} className="liquid-glass-card min-w-0 overflow-hidden">
+                  <div className="relative">
+                    <img src={asset.url} alt={asset.name} className="aspect-video w-full object-cover"/>
+                    <span className="absolute left-2 top-2 rounded-lg bg-black/75 px-2 py-1 text-xs font-semibold">#{i}</span>
+                  </div>
+                  <p className="truncate px-3 pt-3 text-xs text-slate-300">{asset.name}</p>
+                  <div className="mt-3 flex justify-between border-t border-white/10 p-2">
+                    <button type="button" disabled={busy||i===0} onClick={()=>moveAsset(i,i-1)} aria-label={'Move '+asset.name+' earlier'} className="text-xs disabled:opacity-30">←</button>
+                    <button type="button" disabled={busy||i===assets.length-1} onClick={()=>moveAsset(i,i+1)} aria-label={'Move '+asset.name+' later'} className="text-xs disabled:opacity-30">→</button>
+                    <button type="button" disabled={busy} onClick={()=>removeAsset(i)} aria-label={'Remove '+asset.name} className="text-xs text-rose-300">Trash</button>
+                  </div>
+                </div>)}
               </div>
-            </section>}
-            <div className="flex flex-wrap items-center justify-between gap-4 px-1">
-              <p className="max-w-xl text-xs text-slate-400">Your library and asset order are saved with this project. The next step maps your visuals to narrated scenes; generating new timed cuts still requires Direction approval.</p>
-              <button type="button" disabled={busy || !hydrated} onClick={() => setActiveTab(3)}
-                className="liquid-btn-primary px-6 py-3 text-sm">Continue to Storyboard →</button>
-            </div>
+            </section>
+            <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Storyboard Breakdown Prompt & Ingestion">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-widest text-violet-300">03 · Assemble narrated beats</p>
+                  <h2 className="mt-2 text-xl font-semibold">Storyboard Breakdown Prompt & Ingestion</h2>
+                </div>
+                <CopyPromptButton value={storyboardPrompt} label="Copy Storyboard Breakdown Prompt" disabled={!script.trim()} onError={setError}/>
+              </div>
+              <p className="mt-3 text-xs text-slate-400">Paste the compact breakdown JSON returned in the same AI chat. Empty visual indices are allowed; the storyboard will display upload slots.</p>
+              <details className="mt-4 rounded-xl border border-white/10 p-3">
+                <summary className="cursor-pointer text-xs text-indigo-200">Preview compact JSON breakdown instructions</summary>
+                <textarea readOnly value={storyboardPrompt} rows={9} className="studio-step-input mt-3 w-full p-3 font-mono text-xs"/>
+              </details>
+              <textarea aria-label="Paste storyboard breakdown JSON" value={directorJson} rows={8}
+                onChange={e=>{setDirectorJson(e.target.value);setDirectionReport(null);}}
+                placeholder='{"title":"My story","scenes":[{"title":"Scene 1","narration":"...","visualIndex":0}]}'
+                className="studio-step-input mt-5 block w-full p-4 font-mono text-xs"/>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button type="button" disabled={!directorJson.trim()||busy}
+                  onClick={()=>{if(importDirectorPlan())setActiveTab(3);}} className="liquid-btn-primary px-6 py-3 text-sm">Populate Storyboard →</button>
+                <button type="button" disabled={!script.trim()||busy} onClick={()=>{createDraft();setActiveTab(3);}}
+                  className="rounded-xl border border-white/20 px-5 py-3 text-sm text-indigo-200">Draft From Script Instead</button>
+              </div>
+            </section>
           </div>}
-
           {activeTab === 3 && <div role="tabpanel" id="studio-step-panel-3" aria-labelledby="studio-step-tab-3" className="space-y-5">
             <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Storyboard and voice command bar">
               <p className="text-xs font-semibold uppercase tracking-widest text-violet-300">Stage 03 · CapCut AI Storyboard</p>
