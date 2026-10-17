@@ -165,7 +165,7 @@ export function buildProDirectionPrompt(input: PromptBuildInput): string {
 
 /** Compact follow-up for the SAME AI conversation after asset batches were generated. */
 export function buildStoryboardBreakdownPrompt(input:PromptBuildInput, storyboardInstructions:string):string{
-  const indexed=(input.existingVisuals??[]).map(asset=>'#'+asset.index+' '+asset.name).join('\\n')||'No images uploaded yet — use null for missing images.';
+  const indexed=(input.existingVisuals??[]).map(asset=>'#'+asset.index+' '+asset.name).join('\n')||'No images uploaded yet — use null for missing images.';
   return [
     'STORYBOARD BREAKDOWN — continue this SAME AI chat thread and reuse its locked characters, style bible and global visual indices.',
     'Return ONLY one valid JSON object. Do not add markdown, explanations or commentary.',
@@ -173,8 +173,8 @@ export function buildStoryboardBreakdownPrompt(input:PromptBuildInput, storyboar
     'Each narration must be copied VERBATIM from the supplied script in sequential spoken order. Split only at meaningful visual beats; do not discard or invent words. A new image index is required ONLY for an actual image change. Zooms and other digital camera effects can reuse an existing index.',
     'For missing art, put visualIndex:null. Never hallucinate an uploaded image. Use transition:"none" for continuous micro-actions.',
     'Custom storyboard direction: '+storyboardInstructions.slice(0,6000),
-    'Available uploaded global images (zero-based):\\n'+indexed,
-    'PROJECT TITLE:\\n'+input.title,
-    'RAW NARRATION SCRIPT:\\n'+input.script,
-  ].join('\\n\\n');
+    'Available uploaded global images (zero-based):\n'+indexed,
+    'PROJECT TITLE:\n'+input.title,
+    'RAW NARRATION SCRIPT:\n'+input.script,
+  ].join('\n\n');
 }
