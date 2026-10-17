@@ -3,13 +3,15 @@ import {readFile,rm,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {NextRequest} from 'next/server';
 import {
-  GEMINI_VAULT_PATH,maskGeminiKey,addGeminiKey,listGeminiKeys,deleteGeminiKey,
+  GEMINI_VAULT_PATH,maskGeminiKey,normalizeGeminiKeyInput,isPlausibleGeminiKey,addGeminiKey,listGeminiKeys,deleteGeminiKey,
   updateGeminiKey,acquireGeminiKey,finishGeminiKey,runGeminiKeyPool,
 } from '@/lib/studio/gemini-key-vault';
 import {GET,POST,PATCH,DELETE} from '@/app/api/studio/gemini-keys/route';
 const keyOne='AIza'+ 'A'.repeat(35);
 const keyTwo='AIza'+ 'B'.repeat(35);
 const aqKey='AQ'+ 'C'.repeat(31)+'84xP';
+// Modern auth keys use the dotted AQ. prefix (AQ.Ab...), not AQ alone.
+const dottedAuthKey='AQ.Ab'+ 'd-f_G.h~9'.repeat(4)+'84xP';
 const req=(method:string,body?:unknown,hostname='localhost')=>new NextRequest(
   'http://'+hostname+':3000/api/studio/gemini-keys',{
     method,headers:method==='GET'?undefined:{'Content-Type':'application/json'},
@@ -61,9 +63,29 @@ describe('Gemini key vault private storage and automatic rotation',()=>{
     expect((await readFile(GEMINI_VAULT_PATH,'utf8')).includes(aqKey)).toBe(true);
     await expect(addGeminiKey(aqKey,'duplicate AQ')).rejects.toThrow('already stored');
   });
-  it('rejects malformed or too-short keys regardless of prefix',async()=>{
-    for(const candidate of ['AIzaTooShort','AQTooShort','XX'+'X'.repeat(32),'AQ'+'x'.repeat(19),'AQ'+'x'.repeat(20)+'!']){
-      await expect(addGeminiKey(candidate,'Invalid')).rejects.toThrow('must start with AIza or AQ');
+  it('accepts genuine-format dotted AQ.Ab keys through the actual POST route and masks them',async()=>{
+    expect(isPlausibleGeminiKey(dottedAuthKey)).toBe(true);
+    const res=await POST(req('POST',{label:'2026 authorization key',key:dottedAuthKey}));
+    expect(res.status).toBe(201);
+    const body=await res.json();
+    expect(body.key.maskedKey).toBe(dottedAuthKey.slice(0,6)+'…84xP');
+    expect(JSON.stringify(body)).not.toContain(dottedAuthKey);
+    const list=await GET(req('GET'));
+    expect(list.status).toBe(200);
+    expect(JSON.stringify(await list.json())).not.toContain(dottedAuthKey);
+    expect((await readFile(GEMINI_VAULT_PATH,'utf8')).includes(dottedAuthKey)).toBe(true);
+    await expect(addGeminiKey(dottedAuthKey,'duplicate')).rejects.toThrow('already stored');
+  });
+  it('handles an API key copied with GEMINI_API_KEY= and quotes from .env.local',async()=>{
+    expect(normalizeGeminiKeyInput(' GEMINI_API_KEY="'+dottedAuthKey+'" ')).toBe(dottedAuthKey);
+    const added=await addGeminiKey('GEMINI_API_KEY="'+dottedAuthKey+'"','Pasted env value');
+    expect(added.maskedKey).toBe(dottedAuthKey.slice(0,6)+'…84xP');
+    expect((await listGeminiKeys())[0].label).toBe('Pasted env value');
+  });
+  it('rejects incomplete, multiline or non-ASCII credentials without enforcing prefixes',async()=>{
+    for(const candidate of ['AIzaTooShort','AQ.TooShort','', 'AQ.'+'x'.repeat(15)+'\nInjected',
+      'AQ.'+'x'.repeat(16)+' space','AQ.'+'x'.repeat(15)+'💥']){
+      await expect(addGeminiKey(candidate,'Invalid')).rejects.toThrow('Paste a complete Gemini API key');
     }
     expect(await listGeminiKeys()).toEqual([]);
   });
