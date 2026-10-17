@@ -57,10 +57,10 @@ describe('Four-stage AI Studio',()=>{
     const page=readFileSync(path.join(process.cwd(),'app/studio/page.tsx'),'utf8');
     expect(page).not.toContain('activeTab === 5');
     expect(page).not.toContain('activeTab === 6');
-    expect(page).toContain('Storyboard & Voice');
+    expect(page).toContain('Storyboard Canvas');
     expect(page).toContain('🎙 Generate All Voiceover');
     expect(page).toContain('✂ Split Beat');
     expect(page).toContain('Copy Storyboard Breakdown Prompt');
-    expect(page).toContain('Dynamic Channel Style Manager');
+    expect(page).toContain('Style & Asset Batch Prompt');
   });
 });
