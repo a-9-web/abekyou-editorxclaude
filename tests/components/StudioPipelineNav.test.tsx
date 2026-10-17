@@ -36,14 +36,13 @@ function Harness({ initial=1 }: { initial?: StudioTab }) {
 }
 
 describe('Standalone Studio top pipeline navigation', () => {
-  it('shows 6 clickable tabs, active aria state, brand and editable project title', () => {
+  it('shows 4 clickable tabs, active aria state, brand and editable project title', () => {
     render(<Harness />);
     const steps = screen.getAllByRole('tab');
-    expect(steps).toHaveLength(6);
+    expect(steps).toHaveLength(4);
     expect(steps.map(t => t.textContent)).toEqual(expect.arrayContaining([
-      expect.stringContaining('Script & Style'),expect.stringContaining('Assets'),
-      expect.stringContaining('Direction'),expect.stringContaining('Voiceover'),
-      expect.stringContaining('Timeline & Subtitles'),expect.stringContaining('Preview & Export'),
+      expect.stringContaining('Script & Style'),expect.stringContaining('Assets & Prompts'),
+      expect.stringContaining('Storyboard'),expect.stringContaining('Preview & Export'),
     ]));
     expect(screen.getByText('Studio')).toBeInTheDocument();
     expect(screen.getByLabelText('Navbar project title')).toHaveValue('Project A');
@@ -52,14 +51,14 @@ describe('Standalone Studio top pipeline navigation', () => {
   });
   it('switches to any step directly and persists the tab in a project-shaped storage payload', () => {
     const view=render(<Harness />);
-    fireEvent.click(screen.getByRole('tab',{name:/Timeline & Subtitles/}));
-    expect(screen.getByTestId('active-tab')).toHaveTextContent('5');
-    expect(screen.getByRole('tab',{name:/Timeline & Subtitles/})).toHaveAttribute('aria-selected','true');
+    fireEvent.click(screen.getByRole('tab',{name:/Storyboard/}));
+    expect(screen.getByTestId('active-tab')).toHaveTextContent('3');
+    expect(screen.getByRole('tab',{name:/Storyboard/})).toHaveAttribute('aria-selected','true');
     const saved=JSON.parse(window.localStorage.getItem('demo.draft')!);
-    expect(normalizeStudioTab(saved.activeTab)).toBe(5);
+    expect(normalizeStudioTab(saved.activeTab)).toBe(3);
     view.unmount();
     render(<Harness initial={normalizeStudioTab(saved.activeTab)} />);
-    expect(screen.getByRole('tab',{name:/Timeline & Subtitles/})).toHaveAttribute('aria-selected','true');
+    expect(screen.getByRole('tab',{name:/Storyboard/})).toHaveAttribute('aria-selected','true');
   });
   it('uses keyboard left/right/home/end navigation and updates title pill', () => {
     render(<Harness />);
@@ -67,7 +66,7 @@ describe('Standalone Studio top pipeline navigation', () => {
     fireEvent.keyDown(first,{key:'ArrowRight'});
     expect(screen.getByTestId('active-tab')).toHaveTextContent('2');
     fireEvent.keyDown(screen.getByRole('tab',{name:/Assets/}),{key:'End'});
-    expect(screen.getByTestId('active-tab')).toHaveTextContent('6');
+    expect(screen.getByTestId('active-tab')).toHaveTextContent('4');
     fireEvent.keyDown(screen.getByRole('tab',{name:/Preview & Export/}),{key:'Home'});
     expect(screen.getByTestId('active-tab')).toHaveTextContent('1');
     fireEvent.change(screen.getByLabelText('Navbar project title'),{target:{value:'Edited project'}});
@@ -76,15 +75,15 @@ describe('Standalone Studio top pipeline navigation', () => {
   it('shows completed, active and upcoming stage indicators that react to progress', () => {
     render(<Harness />);
     expect(screen.getByLabelText('Script & Style complete')).toBeInTheDocument();
-    expect(screen.getByLabelText('Assets incomplete')).toBeInTheDocument();
+    expect(screen.getByLabelText('Assets & Prompts incomplete')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button',{name:'Complete project'}));
-    for (const label of ['Script & Style','Assets','Direction','Voiceover','Timeline & Subtitles','Preview & Export']) {
+    for (const label of ['Script & Style','Assets & Prompts','Storyboard','Preview & Export']) {
       expect(screen.getByLabelText(label+' complete')).toBeInTheDocument();
     }
   });
   it('has a visible, functional project reset button', () => {
     render(<Harness />);
-    fireEvent.click(screen.getByRole('tab',{name:/Direction/}));
+    fireEvent.click(screen.getByRole('tab',{name:/Storyboard/}));
     expect(screen.getByTestId('active-tab')).toHaveTextContent('3');
     fireEvent.click(screen.getByRole('button',{name:'Reset Project'}));
     expect(screen.getByTestId('active-tab')).toHaveTextContent('1');
