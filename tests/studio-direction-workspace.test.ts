@@ -1,31 +1,29 @@
-import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import {describe,expect,it} from 'vitest';
+import {readFileSync} from 'node:fs';
 import path from 'node:path';
-
-/** Guard the integrated Studio route against accidentally reintroducing the
- * legacy overlapping controls during future UI edits. Behavioural scene
- * preservation and visual-cue application are exercised in scene-lock tests.
- */
 const page=readFileSync(path.join(process.cwd(),'app/studio/page.tsx'),'utf8');
-const direction=page.split('{activeTab === 3 &&')[1]?.split('{activeTab === 4 &&')[0] ?? '';
-describe('Unified Direction workspace composition',()=>{
-  it('offers one manual import path and one separate API path',()=>{
-    expect(direction).toContain('Apply Pasted Direction JSON');
-    expect(direction).toContain('Review Pasted JSON with Vision AI');
-    expect(direction).toContain("runDirectionEngine('reviewer')");
-    expect(direction).toContain('Auto-Generate Direction from Script & Assets (API)');
-    expect(direction).toContain("runDirectionEngine('generator')");
-    expect(direction).toContain('Approve & Apply AI Direction');
+const assets=page.split('{activeTab === 2 &&')[1]?.split('{activeTab === 3 &&')[0]??'';
+const storyboard=page.split('{activeTab === 3 &&')[1]?.split('{activeTab === 4 &&')[0]??'';
+describe('CapCut storyboard pipeline composition',()=>{
+  it('keeps asset batch, sequential upload and storyboard JSON ingestion in this order',()=>{
+    const labels=['Style & Asset Batch Prompt','Sequential Asset Uploader','Storyboard Breakdown Prompt & Ingestion'];
+    const offsets=labels.map(label=>assets.indexOf(label));
+    expect(offsets.every(x=>x>=0)).toBe(true);
+    expect(offsets).toEqual([...offsets].sort((a,b)=>a-b));
+    expect(assets).toContain('Copy Storyboard Breakdown Prompt');
+    expect(assets).toContain('Populate Storyboard');
+    expect(assets).toContain('importDirectorPlan()');
   });
-  it('keeps scene plan summary and pending variation uploads visible in Tab 3',()=>{
-    expect(direction).toContain('Storyboard & Voice');
-    expect(direction).toContain('PendingAssetDropZone');
-    expect(direction).toContain('Continue to Preview & Export');
-    expect(direction).not.toContain('Optional AI Visual Inspector');
-    expect(direction).not.toContain('Dual-Mode Direction Engine');
+  it('removes the overlapping director generators and supports blank art slots',()=>{
+    expect(storyboard).not.toContain('Auto-Generate Direction');
+    expect(storyboard).not.toContain('Apply Pasted Direction JSON');
+    expect(storyboard).toContain('PendingAssetDropZone');
+    expect(storyboard).toContain('Upload image');
+    expect(storyboard).toContain('＋ Add scene');
+    expect(storyboard).toContain('Add narrator');
   });
-  it('shares the audio-safe locking helper across pasted JSON and AI approval',()=>{
-    expect(page).toContain('const next = lockDirectionScenes(scenes,plan.scenes)');
-    expect(page).toContain('const proposed = lockDirectionScenes(scenes,report.plan.scenes)');
+  it('preserves matched narration recordings while importing JSON',()=>{
+    expect(page).toContain('lockDirectionScenes(scenes,plan.scenes)');
+    expect(page).toContain('assignSequentialAssets(next,assets)');
   });
 });
