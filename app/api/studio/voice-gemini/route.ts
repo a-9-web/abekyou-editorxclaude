@@ -3,11 +3,10 @@ import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import path from 'node:path';
 import { GEMINI_VOICE_MODELS, GEMINI_PREBUILT_VOICES, speechRequest, extractGeminiWav, type GeminiVoiceModel } from '@/lib/studio/gemini-voice';
+import { runGeminiKeyPool } from '@/lib/studio/gemini-key-vault';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-let active = false;
-let lastCall = 0;
 const samples = new Map<string, { url: string; expires: number }>();
 
 /**
@@ -19,8 +18,6 @@ export async function POST(request: NextRequest) {
   if (!['localhost','127.0.0.1','::1'].includes(request.nextUrl.hostname.toLowerCase())) {
     return NextResponse.json({ error: 'Localhost only.' }, { status: 403 });
   }
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) return NextResponse.json({ error: 'Set GEMINI_API_KEY in .env.local and restart Studio before testing expressive TTS.' }, { status: 503 });
   let body: unknown;
   try { body = await request.json(); }
   catch { return NextResponse.json({ error: 'Invalid JSON.' }, { status: 400 }); }
@@ -42,23 +39,31 @@ export async function POST(request: NextRequest) {
     const f = path.join(process.cwd(),'public',prior.url.slice(1));
     if (await stat(f).then(s => s.isFile()).catch(() => false)) return NextResponse.json({ url: prior.url, cached: true });
   }
-  if (active || Date.now() - lastCall < 8000) {
-    return NextResponse.json({ error: 'Wait eight seconds between new audio samples to conserve free-tier quota.' }, { status: 429 });
-  }
-  active = true;
-  lastCall = Date.now();
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 65000);
-    let response: Response;
-    try {
-      response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        body: JSON.stringify(speechRequest(model as GeminiVoiceModel, text, style, voice)),
-        signal: controller.signal,
-      });
-    } finally { clearTimeout(timer); }
+
+    const pooled=await runGeminiKeyPool(async apiKey=>{
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 65000);
+      try {
+        return await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+          body: JSON.stringify(speechRequest(model as GeminiVoiceModel, text, style, voice)),
+          signal: controller.signal,
+        });
+      }finally{clearTimeout(timer);}
+    });
+    if(!pooled.response){
+      const seconds=Math.ceil(pooled.retryAfterMs/1000);
+      return NextResponse.json({
+        error:pooled.configured===0?'Configure a Gemini API key using the Studio key vault or GEMINI_API_KEY.':
+          'No Gemini key is ready. Retry after '+seconds+' seconds.',
+        code:pooled.configured===0?'NO_GEMINI_KEYS':'RATE_LIMITED',
+        retryAfterMs:pooled.retryAfterMs,
+      },{status:pooled.configured===0?503:429,
+        headers:pooled.configured===0?undefined:{'Retry-After':String(seconds)}});
+    }
+    const response=pooled.response;
     if (!response.ok) {
       const code = response.status;
       const error = code === 429 ? 'Gemini TTS free-tier rate limit exceeded; wait and retry.' :
@@ -83,7 +88,5 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     console.warn('[studio/voice-gemini] sample failed:', err instanceof Error ? err.name : 'UNKNOWN');
     return NextResponse.json({ error: 'Gemini TTS sample failed or timed out. Try a shorter sentence or a different model.' }, { status: 502 });
-  } finally {
-    active = false;
   }
 }
