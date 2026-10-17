@@ -31,6 +31,9 @@ export async function PUT(request:NextRequest){
     const body=await request.json() as {styles?:unknown};
     styles=normalizeChannelStyles(body?.styles);
     if(!styles.length)throw new Error('At least one style is required.');
+    const systemIds=DEFAULT_CHANNEL_STYLES.map(s=>s.id);
+    if(systemIds.some(id=>!styles.some(s=>s.id===id)))
+      throw new Error('Built-in channel styles cannot be deleted.');
   }catch(err){return NextResponse.json({error:err instanceof Error?err.message:'Invalid style data.'},{status:400});}
   const temp=store+'.'+randomBytes(5).toString('hex')+'.tmp';
   try{
