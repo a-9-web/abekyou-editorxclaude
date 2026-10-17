@@ -701,13 +701,16 @@ export default function StudioPage() {
       setStatus('Gemini vault: waiting '+Math.ceil(retry/1000)+'s for the next eligible key…');
       await new Promise(resolve=>setTimeout(resolve,retry));
     }
-    if (!response.ok || !data.url) throw new Error(String(data.error || 'Voice synthesis failed (HTTP ' + response.status + ')'));
+    if (!response.ok || typeof data.url !== 'string' || !data.url)
+      throw new Error(String(data.error || 'Voice synthesis failed (HTTP ' + response.status + ')'));
+    const audioUrl=data.url;
     return {
-      url: (await adoptProjectMedia(projectSlug,data.url,'audio',
-        'scene-'+String(sceneNumber).padStart(2,'0')+'-'+engine+(data.url.endsWith('.wav')?'.wav':'.mp3'))).url,
+      url: (await adoptProjectMedia(projectSlug,audioUrl,'audio',
+        'scene-'+String(sceneNumber).padStart(2,'0')+'-'+engine+(audioUrl.endsWith('.wav')?'.wav':'.mp3'))).url,
       durationSeconds: typeof data.durationSeconds === 'number' && Number.isFinite(data.durationSeconds)
-        ? data.durationSeconds : await mediaDuration(data.url),
-      words: data.words, wordTimingStatus: data.wordTimingStatus,
+        ? data.durationSeconds : await mediaDuration(audioUrl),
+      words: Array.isArray(data.words)?data.words as NarrationResponse['words']:undefined,
+      wordTimingStatus:data.wordTimingStatus==='aligned'||data.wordTimingStatus==='estimated'?data.wordTimingStatus:undefined,
     };
   };
 
