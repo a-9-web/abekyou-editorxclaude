@@ -1135,6 +1135,13 @@ export default function StudioPage() {
                               <label className="mt-3 flex items-center gap-2 text-xs text-slate-300">
                                 <input type="checkbox" checked={narratorApplyAll} onChange={e=>setNarratorApplyAll(e.target.checked)}/> Apply to all scenes
                               </label>
+                              <div className="mt-3 flex flex-wrap gap-2">
+                                <button type="button" disabled={busy} onClick={()=>void (voiceEngine==='gemini'?auditionGeminiVoice():voiceEngine==='kokoro'?auditionKokoroVoice():testVoice())}
+                                  className="rounded-lg border border-white/20 px-3 py-2 text-xs text-indigo-200">Test Selected Voice</button>
+                                {((voiceEngine==='gemini'&&geminiVoiceSampleUrl)||(voiceEngine!=='gemini'&&voiceSampleUrl)) &&
+                                  <audio controls className="h-9 w-full" src={voiceEngine==='gemini'?geminiVoiceSampleUrl:voiceSampleUrl}/>}
+                                {personaSelection && <p className="text-[11px] text-slate-400">Last loaded voice: {personaSelection}</p>}
+                              </div>
                               <button type="button" disabled={!selectedVoiceChoice} onClick={applyNarratorChoice} className="liquid-btn-primary mt-3 w-full px-4 py-2 text-xs">Apply to selected</button>
                             </>:<p className="mt-4 text-xs text-amber-200">Avatar generation is not supported by the installed voice engines yet. Use Voiceover to assign a narrator.</p>}
                           </div>}
@@ -1146,6 +1153,10 @@ export default function StudioPage() {
                               {scene.audioUrl?<audio aria-label={'Scene '+(index+1)+' inline narration'} controls preload="none" src={scene.audioUrl} className="mt-3 h-9 w-full"/>:<span className="mt-3 text-xs text-amber-300">○ Needs voiceover</span>}
                               <button type="button" disabled={busy||!scene.narration.trim()} onClick={()=>void regenerateSceneVoice(index)}
                                 className="mt-2 w-fit text-xs text-indigo-200 underline">🎙 {scene.audioUrl?'Regenerate voice':'Generate voice'}</button>
+                              <label className="mt-2 w-fit cursor-pointer text-xs text-slate-300 underline">Upload recorded voice
+                                <input aria-label={'Upload voice for scene '+(index+1)} type="file" accept="audio/*" className="sr-only" disabled={busy}
+                                  onChange={e=>{void addNarration(index,e.target.files?.[0]);e.currentTarget.value='';}}/>
+                              </label>
                             </div>
                             <div className="min-w-0">
                               <label onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void addStoryboardArt(index,e.dataTransfer.files);}}
@@ -1250,7 +1261,7 @@ export default function StudioPage() {
                   <p className="text-xs font-semibold text-white">Pre-flight readiness</p>
                   <p className={'text-xs '+(unmatched?'text-amber-300':'text-emerald-300')}>{approvalChecklist.matchedScenes}/{scenes.length} scenes with visuals</p>
                   <p className={'text-xs '+(unvoiced?'text-amber-300':'text-emerald-300')}>{approvalChecklist.voicedScenes}/{scenes.length} scenes voiced</p>
-                  <p className="text-xs text-slate-400">{approvalChecklist.missingVariationSlots} optional variation slots pending · {seconds.toFixed(1)}s total</p>
+                  <p className="text-xs text-slate-400">{approvalChecklist.missingVariationSlots} optional variation slots pending · {missingSfx} unmatched SFX cues · {seconds.toFixed(1)}s total</p>
                   <label className="block text-xs text-slate-300">Export resolution
                     <select aria-label="Storyboard export resolution" value={exportResolution} onChange={e=>{setExportResolution(e.target.value as VideoResolution);setApproved(false);}}
                       className="studio-step-input mt-2 block w-full p-2 text-xs">
