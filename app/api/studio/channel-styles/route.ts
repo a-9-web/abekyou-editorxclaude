@@ -2,7 +2,7 @@ import { NextRequest,NextResponse } from 'next/server';
 import {mkdir,readFile,rename,writeFile,rm} from 'node:fs/promises';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
-import {DEFAULT_CHANNEL_STYLES,normalizeChannelStyles} from '@/lib/studio/channel-styles';
+import {DEFAULT_CHANNEL_STYLES,normalizeChannelStyles,type ChannelStyle} from '@/lib/studio/channel-styles';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const store=path.join(process.cwd(),'public','storage','channel_styles.json');
@@ -26,7 +26,7 @@ export async function GET(request:NextRequest){
 export async function PUT(request:NextRequest){
   if(!local(request))return NextResponse.json({error:'Localhost only.'},{status:403});
   if(Number(request.headers.get('content-length')||0)>320000)return NextResponse.json({error:'Style data too large.'},{status:413});
-  let styles;
+  let styles:ChannelStyle[];
   try{
     const body=await request.json() as {styles?:unknown};
     styles=normalizeChannelStyles(body?.styles);
