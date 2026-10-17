@@ -40,6 +40,6 @@ describe('Rebuild Step 5 — integrated zero-shift caption studio',()=>{
     expect(reordered[1]).toBe(base[0]);
     expect(tab).toContain('setScene(index,{effect:');
     expect(tab).toContain('setScene(index,{transition:');
-    expect(tab).toContain('Continue to Step 6: Preview & Export');
+    expect(tab).toContain('Continue to Preview & Export');
   });
 });
