@@ -293,7 +293,7 @@ export default function StudioPage() {
   // Use the same Remotion composition in the cinema player and export.
   // Throttled player time updates avoid re-rendering the full UI on every frame.
   useEffect(()=>{
-    if(activeTab!==6 || !clips.length || !cinemaPlayerRef.current)return;
+    if(activeTab!==4 || !clips.length || !cinemaPlayerRef.current)return;
     const player=cinemaPlayerRef.current;
     const onTimeUpdate:CallbackListener<'timeupdate'>=event=>setCinemaFrame(event.detail.frame);
     const onSeeked:CallbackListener<'seeked'>=event=>setCinemaFrame(event.detail.frame);
