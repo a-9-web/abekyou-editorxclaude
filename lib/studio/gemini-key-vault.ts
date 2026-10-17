@@ -3,7 +3,11 @@ import { mkdir, readFile, rename, writeFile, chmod, rm } from 'node:fs/promises'
 import path from 'node:path';
 
 /** Never put API credentials under Next.js public/: it would expose them at a URL. */
-export const GEMINI_VAULT_PATH = path.join(process.cwd(), '.studio-private', 'gemini_keys.json');
+// Unit tests must never read or mutate a developer's real saved API keys.
+const storeFolder = process.env.NODE_ENV === 'test'
+  ? path.join('.studio-private-test', String(process.env.VITEST_WORKER_ID||process.pid))
+  : '.studio-private';
+export const GEMINI_VAULT_PATH = path.join(process.cwd(), storeFolder, 'gemini_keys.json');
 export type GeminiKeyStatus = 'active' | 'cooldown' | 'invalid';
 export interface StoredGeminiKey {
   id: string;
@@ -135,18 +139,22 @@ export async function acquireGeminiKey(exclude:ReadonlySet<string>=new Set()):Pr
       return {lease:{id:selected.id,apiKey:selected.key,label:selected.label}};
     }
     if(changed)await saveUnsafe(keys);
-    if(keys.length){
-      return {availability:{nextRetryMs:retryMs(keys.filter(k=>!exclude.has(k.id)),now),configured:keys.length}};
-    }
     const fallback=process.env.GEMINI_API_KEY?.trim();
-    if(fallback){
-      if(!exclude.has(envKeyId)&&!inflight.has(envKeyId)&&now-envUsed.last>=GEMINI_KEY_INTERVAL_MS){
-        inflight.add(envKeyId);envUsed.last=now;envUsed.calls++;
-        return {lease:{id:envKeyId,apiKey:fallback,label:'Environment key'}};
-      }
-      return {availability:{nextRetryMs:Math.max(1000,envUsed.last+GEMINI_KEY_INTERVAL_MS-now),configured:1}};
+    if(fallback&&!exclude.has(envKeyId)&&!inflight.has(envKeyId)&&
+      now-envUsed.last>=GEMINI_KEY_INTERVAL_MS){
+      inflight.add(envKeyId);envUsed.last=now;envUsed.calls++;
+      if(changed)await saveUnsafe(keys);
+      return {lease:{id:envKeyId,apiKey:fallback,label:'Environment key'}};
     }
-    return {availability:{nextRetryMs:0,configured:0}};
+    const remaining=keys.filter(k=>!exclude.has(k.id));
+    const delay=remaining.length?retryMs(remaining,now):15_000;
+    if(fallback&&!exclude.has(envKeyId)){
+      return {availability:{
+        nextRetryMs:Math.min(delay,Math.max(1000,envUsed.last+GEMINI_KEY_INTERVAL_MS-now)),
+        configured:keys.length+1,
+      }};
+    }
+    return {availability:{nextRetryMs:delay,configured:keys.length+(fallback?1:0)}};
   });
 }
 export async function finishGeminiKey(id:string,outcome:'ok'|'rate-limited'|'invalid'|'transient',cooldownMs=60_000):Promise<void>{
