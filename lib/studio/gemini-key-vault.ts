@@ -23,7 +23,8 @@ export interface StoredGeminiKey {
 export type PublicGeminiKey = Omit<StoredGeminiKey,'key'>;
 export const GEMINI_KEY_INTERVAL_MS = 4_500;
 const MAX_KEYS = 30;
-const validKey = /^AIza[\w-]{20,200}$/;
+// Accept both legacy AIza and AQ-prefixed Google API keys. The service still validates key eligibility.
+const validKey = /^(?:AIza|AQ)[A-Za-z0-9_-]{20,}$/;
 const inflight = new Set<string>();
 let serial:Promise<void> = Promise.resolve();
 const envKeyId='env-key';
@@ -34,7 +35,7 @@ function transaction<T>(action:()=>Promise<T>):Promise<T>{
   serial=pending.then(()=>{},()=>{});
   return pending;
 }
-function masked(key:string):string { return key.slice(0,6)+'…'+key.slice(-4); }
+export function maskGeminiKey(key:string):string { return key.slice(0,6)+'…'+key.slice(-4); }
 async function loadUnsafe():Promise<StoredGeminiKey[]>{
   try {
     const raw=JSON.parse(await readFile(GEMINI_VAULT_PATH,'utf8')) as unknown;
@@ -75,14 +76,14 @@ export async function listGeminiKeys():Promise<PublicGeminiKey[]>{
 }
 export async function addGeminiKey(value:string,label:string):Promise<PublicGeminiKey>{
   const secret=value.trim();
-  if(!validKey.test(secret))throw new Error('Gemini API key must match the expected AIza format.');
+  if(!validKey.test(secret))throw new Error('Gemini API key must start with AIza or AQ and contain at least 20 valid characters after its prefix.');
   if(!label.trim()||label.trim().length>80)throw new Error('Label must be 1–80 characters.');
   return transaction(async()=>{
     const keys=await loadUnsafe();
     if(keys.length>=MAX_KEYS)throw new Error('Key vault supports at most 30 keys.');
     if(keys.some(k=>k.key===secret))throw new Error('This Gemini key is already stored.');
     const item:StoredGeminiKey={
-      id:randomUUID(),key:secret,label:label.trim(),maskedKey:masked(secret),
+      id:randomUUID(),key:secret,label:label.trim(),maskedKey:maskGeminiKey(secret),
       status:'active',totalCalls:0,createdAt:Date.now(),
     };
     keys.push(item);await saveUnsafe(keys);
