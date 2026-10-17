@@ -29,7 +29,7 @@ import { PendingAssetDropZone } from '@/components/studio/PendingAssetDropZone';
 import { attachPendingAssets, reconcilePendingAssetIndices, resolvePendingAsset,
   parseDirectionReviewerInput, parseGeneratedDirection, EMPTY_DIRECTION_WARNING,
   type DirectionMode, type DirectionReviewResult } from '@/lib/studio/dual-direction';
-import { buildAssetGenerationPrompt, buildProDirectionPrompt, normalizeVisualStyle, normalizeBatchSize,
+import { buildAssetGenerationPrompt, buildProDirectionPrompt, buildStoryboardBreakdownPrompt, normalizeVisualStyle, normalizeBatchSize,
   VISUAL_STYLE_OPTIONS, type VisualStyleId, type SceneBatchSize, type PromptBuildInput } from '@/lib/studio/prompts';
 import { applyVisualSuggestions, type AppliedVisualPlan, type VisualSuggestion } from '@/lib/studio/vision';
 import { applyVisualCues, type VisionDirection } from '@/lib/studio/direction';
@@ -328,7 +328,8 @@ export default function StudioPage() {
     matchedScenes: approvalChecklist.matchedScenes, hasSubtitles: subtitles.length > 0, approved,
   }), [script, assets.length, scenes, approvalChecklist.matchedScenes, subtitles.length, approved]);
   const currentChannelStyle=styleById(channelStyles,channelStyleId);
-  const styleDescription=channelStyleId==='custom'?customStyle:currentChannelStyle.assetPromptTemplate;
+  const editingStyle=styleDraft??currentChannelStyle;
+  const styleDescription=channelStyleId==='custom'?customStyle:editingStyle.assetPromptTemplate;
   const promptOptions = useMemo<PromptBuildInput>(() => ({
     title, script, visualStyle:'custom', customStyle:styleDescription, batchSize,
     existingVisuals: assets.map((asset, index) => ({ index, name: asset.name })),
@@ -339,6 +340,7 @@ export default function StudioPage() {
   const proPrompt = useMemo(() => buildProDirectionPrompt({
     ...promptOptions,customStyle:channelStyleId==='custom'?customStyle:currentChannelStyle.storyboardPromptTemplate,
   }), [promptOptions,channelStyleId,customStyle,currentChannelStyle.storyboardPromptTemplate]);
+  const storyboardPrompt=useMemo(()=>buildStoryboardBreakdownPrompt(promptOptions,editingStyle.storyboardPromptTemplate),[promptOptions,editingStyle.storyboardPromptTemplate]);
   useEffect(()=>{
     latestProjectStateRef.current={...projectSnapshot,assetPrompt,proPrompt};
   },[projectSnapshot,assetPrompt,proPrompt]);
@@ -507,17 +509,18 @@ export default function StudioPage() {
       setScenes(plan.scenes); setLockedDirection(true); setSubtitleOverrides(null); setApproved(false); setError(''); setStatus('Draft prepared. For more expressive direction, copy the prompt into ChatGPT or Gemini.');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
   };
-  const importDirectorPlan = () => {
+  const importDirectorPlan = (): boolean => {
     try {
       const plan = parseDirectorPlan(directorJson);
       const next = lockDirectionScenes(scenes,plan.scenes);
       if (scenes.some(s=>s.audioUrl) && next.some(s=>!s.audioUrl) &&
-        !window.confirm('Changed narration requires new voice generation for affected scenes. Continue?')) return;
+        !window.confirm('Changed narration requires new voice generation for affected scenes. Continue?')) return false;
       setTitle(plan.title);setScenes(assignSequentialAssets(next,assets));
       if(next.length!==scenes.length || next.some((s,i)=>s.narration!==scenes[i]?.narration)) setSubtitleOverrides(null);
       setApproved(false);setError('');setDirectionWarning('');setDirectionReport(null);
       setLockedDirection(true);
-      setStatus('Applied '+next.length+' scenes from pasted Direction JSON. Ready for Step 4: Voiceover.');
+      setStatus('Populated '+next.length+' storyboard beats. Review narration and record voice in Stage 3.');
+       return true;
     }catch(e){setError(e instanceof Error?e.message:String(e));}
   };
     const moveAsset = (from: number, to: number) => {
@@ -969,109 +972,25 @@ export default function StudioPage() {
         </div>}
         <div className="min-h-[480px]">
           {activeTab === 1 && <div role="tabpanel" id="studio-step-panel-1" aria-labelledby="studio-step-tab-1">
-          <section className="grid gap-5 lg:grid-cols-[minmax(0,1.65fr)_minmax(300px,1fr)]" aria-label="Script and visual style workspace">
-            <div className="liquid-glass-panel flex min-w-0 flex-col p-5 sm:p-7">
-              <div className="mb-6 flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">Step 01 · Foundation</p>
-                  <h1 className="mt-2 text-2xl font-bold tracking-tight text-white sm:text-3xl">Your story begins here.</h1>
-                  <p className="mt-2 text-sm text-slate-400">One source of truth for the full video narration.</p>
-                </div>
-                <span className="liquid-glass-card whitespace-nowrap rounded-full px-3 py-1.5 text-xs text-indigo-200">SCRIPT EDITOR</span>
-              </div>
-              <label htmlFor="studio-project-title" className="mb-2 text-sm font-medium text-slate-300">Project Title</label>
-              <input id="studio-project-title" value={title}
-                onChange={event => { setTitle(event.target.value); setApproved(false); }}
-                maxLength={150} placeholder="Name this video..."
-                className="studio-step-input mb-6 px-4 py-3.5 text-base font-medium" />
-              <label htmlFor="studio-script" className="mb-2 text-sm font-medium text-slate-300">Full Narration Script</label>
-              <textarea id="studio-script" value={script}
-                onChange={event => { setScript(event.target.value); setDirectionReport(null); setApproved(false); }}
-                rows={18} maxLength={50000} spellCheck
-                placeholder="Paste your full script, or start writing here..."
-                className="studio-step-input min-h-[350px] w-full flex-1 resize-y px-5 py-4 text-sm leading-7 placeholder:text-slate-600 sm:text-base" />
-              <div className="mt-4 flex flex-wrap gap-2" aria-label="Live script metrics">
-                <span className="liquid-glass-card rounded-full px-3 py-2 text-xs text-slate-200"><strong>{wordCount}</strong> words</span>
-                <span className="liquid-glass-card rounded-full px-3 py-2 text-xs text-slate-200"><strong>~{studioSpeakingTime(wordCount)}</strong> speaking time · 150 WPM</span>
-                <span className="liquid-glass-card rounded-full px-3 py-2 text-xs text-slate-200"><strong>{script.length}</strong> characters</span>
-              </div>
-              <p className="mt-5 rounded-xl border border-indigo-400/15 bg-indigo-500/[0.06] p-4 text-sm leading-relaxed text-indigo-100/85">
-                Write or paste your full script here. Scene splitting and visual indexing happen in Stage 3 (Storyboard) before voice generation so your audio is never overwritten.
-              </p>
-            </div>
-            <aside className="liquid-glass-panel flex h-fit flex-col gap-6 p-5 sm:p-7" aria-label="Global style and batch identity">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-cyan-300">Production identity</p>
-                <h2 className="mt-2 text-xl font-semibold text-white">Style & Batch</h2>
-                <p className="mt-2 text-sm leading-relaxed text-slate-400">Define the look before creating art. Changes update your prompt engine instantly.</p>
-              </div>
-              <label className="block text-sm font-medium text-slate-200" htmlFor="studio-visual-style">
-                Visual Style
-                <select id="studio-visual-style" value={normalizeVisualStyle(visualStyle)}
-                  onChange={e => { setVisualStyle(e.target.value as VisualStyleId); if(e.target.value!=='custom')setChannelStyleId(e.target.value); setApproved(false); }}
-                  className="studio-step-input mt-2 px-4 py-3.5 text-sm">
-                  {VISUAL_STYLE_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-                </select>
+            <section className="liquid-glass-panel mx-auto max-w-5xl p-5 sm:p-8">
+              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-indigo-300">Stage 01 · Story foundation</p>
+              <h1 className="mt-2 text-3xl font-bold text-white">Script & Style</h1>
+              <p className="mt-2 text-sm text-slate-400">Begin with raw narration. No forced sentence splitting, image mapping, or style selectors here; the production look is configured in Stage 2.</p>
+              <label className="mt-7 block text-sm font-medium text-slate-200">Project Title
+                <input aria-label="Project Title" value={title} maxLength={150} onChange={e=>{setTitle(e.target.value);setApproved(false);}}
+                  className="studio-step-input mt-2 block w-full p-4 text-base" placeholder="Untitled story"/>
               </label>
-              {normalizeVisualStyle(visualStyle) === 'custom' &&
-                <label className="block text-sm font-medium text-slate-200" htmlFor="studio-custom-style">
-                  Custom Style Bible
-                  <textarea id="studio-custom-style" value={customStyle} rows={5}
-                    onChange={e => { setCustomStyle(e.target.value); setApproved(false); }}
-                    placeholder="Color palette, characters, backgrounds, lens, lighting, drawing rules and era..."
-                    className="studio-step-input mt-2 p-3 text-sm leading-6" />
-                </label>}
-              <label className="block text-sm font-medium text-slate-200" htmlFor="studio-batch-size">
-                Visual Batch Size
-                <select id="studio-batch-size"
-                  value={batchSize === 'all' ? 'all' : [10,20,25,30,40].includes(batchSize) ? String(batchSize) : 'custom'}
-                  onChange={e => {
-                    const next = e.target.value;
-                    if (next === 'custom') {
-                      const n = normalizeBatchSize(customBatchInput);
-                      const custom = [10,20,25,30,40].includes(n as number) ? 21 : n;
-                      setCustomBatchInput(String(custom));
-                      setBatchSize(custom);
-                    } else setBatchSize(normalizeBatchSize(next));
-                  }}
-                  className="studio-step-input mt-2 px-4 py-3.5 text-sm">
-                  {[10,20,25,30,40].map(n => <option key={n} value={n}>{n} visuals per batch</option>)}
-                  <option value="all">All required visuals</option>
-                  <option value="custom">Custom integer…</option>
-                </select>
+              <label className="mt-6 block text-sm font-medium text-slate-200">Full Narration Script
+                <textarea id="studio-script" value={script} rows={21} maxLength={50000} spellCheck
+                  onChange={e=>{setScript(e.target.value);setApproved(false);}}
+                  className="studio-step-input mt-2 block min-h-[400px] w-full resize-y p-5 text-sm leading-7"
+                  placeholder="Paste your full narration script. The storyboard will be planned later…"/>
               </label>
-              {typeof batchSize === 'number' && ![10,20,25,30,40].includes(batchSize) &&
-                <label className="block text-sm font-medium text-slate-200" htmlFor="studio-custom-batch">
-                  Custom batch count (1–1000)
-                  <input id="studio-custom-batch" inputMode="numeric" type="number" min="1" max="1000"
-                    step="1" value={customBatchInput}
-                    onChange={e => {
-                      setCustomBatchInput(e.target.value);
-                      if (/^[1-9]\d{0,3}$/.test(e.target.value) && Number(e.target.value) <= 1000)
-                        setBatchSize(Number(e.target.value));
-                    }}
-                    className="studio-step-input mt-2 px-4 py-3.5 text-sm" />
-                </label>}
-              <div className="liquid-glass-card space-y-3 p-4">
-                <p className="text-xs uppercase tracking-widest text-slate-400">Current setup</p>
-                <div className="flex flex-wrap gap-2">
-                  <span className="rounded-full border border-indigo-400/25 bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold text-indigo-200">
-                    {VISUAL_STYLE_OPTIONS.find(option => option.id === normalizeVisualStyle(visualStyle))?.label ?? 'Stickman (Minimalist)'}
-                  </span>
-                  <span className="rounded-full border border-cyan-400/25 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-200">
-                    {batchSize === 'all' ? 'ALL visuals' : batchSize + ' visuals / batch'}
-                  </span>
-                </div>
-                <p className="text-xs leading-relaxed text-slate-400">
-                  Each batch counts base images and physical sub-scene variations, but not digital camera moves using existing images.
-                </p>
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-4">
+                <p className="text-xs text-slate-400">{wordCount} words · ~{studioSpeakingTime(wordCount)} speaking time · {script.length} characters</p>
+                <button disabled={!script.trim()||busy} onClick={()=>setActiveTab(2)} className="liquid-btn-primary px-6 py-3 text-sm">Continue to Assets & Prompts →</button>
               </div>
-              <button type="button" onClick={() => setActiveTab(2)} disabled={busy || !hydrated}
-                className="liquid-btn-primary mt-auto w-full px-5 py-3.5 text-sm">
-                Continue to Assets & Prompts →
-              </button>
-            </aside>
-          </section>
+            </section>
           </div>}
           {activeTab === 2 && <div role="tabpanel" id="studio-step-panel-2" aria-labelledby="studio-step-tab-2" className="space-y-5">
             <section className="liquid-glass-panel p-5 sm:p-7" aria-label="Dynamic Channel Style Manager">
