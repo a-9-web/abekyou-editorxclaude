@@ -26,14 +26,11 @@ import {insertStoryboardScene,deleteStoryboardScene,moveStoryboardScene,updateSt
 import { applyNarrationResult, applySingleSceneNarration, voiceRouteForEngine, KOKORO_VOICES,
   type VoiceEngine, type KokoroVoice, type NarrationResponse } from '@/lib/studio/production-voice';
 import { PendingAssetDropZone } from '@/components/studio/PendingAssetDropZone';
-import { attachPendingAssets, reconcilePendingAssetIndices, resolvePendingAsset,
-  parseDirectionReviewerInput, parseGeneratedDirection, EMPTY_DIRECTION_WARNING,
-  type DirectionMode, type DirectionReviewResult } from '@/lib/studio/dual-direction';
+import { reconcilePendingAssetIndices, resolvePendingAsset, type DirectionMode, type DirectionReviewResult } from '@/lib/studio/dual-direction';
 import { buildAssetGenerationPrompt, buildProDirectionPrompt, buildStoryboardBreakdownPrompt, normalizeVisualStyle, normalizeBatchSize,
   VISUAL_STYLE_OPTIONS, type VisualStyleId, type SceneBatchSize, type PromptBuildInput } from '@/lib/studio/prompts';
-import { applyVisualSuggestions, type AppliedVisualPlan, type VisualSuggestion } from '@/lib/studio/vision';
-import { applyVisualCues, type VisionDirection } from '@/lib/studio/direction';
-import { makeContactSheets } from '@/lib/studio/contact-sheet';
+import { type AppliedVisualPlan, type VisualSuggestion } from '@/lib/studio/vision';
+import { type VisionDirection } from '@/lib/studio/direction';
 import { expandVisualFiles } from '@/lib/utils/expandVisualFiles';
 
 import {
@@ -106,7 +103,6 @@ export default function StudioPage() {
   const [scenes, setScenes] = useState<StudioScene[]>([]);
   const [assets, setAssets] = useState<StudioAsset[]>([]);
   const [subtitleOverrides, setSubtitleOverrides] = useState<Subtitle[] | null>(null);
-  const [draggedAsset, setDraggedAsset] = useState<number | null>(null);
   const [visionMatches, setVisionMatches] = useState<VisualSuggestion[]>([]);
   const [visionDirection, setVisionDirection] = useState<VisionDirection>({ cues: [], needs: [], cuts: [] });
   const [lastAppliedVision, setLastAppliedVision] = useState<AppliedVisualPlan['details']>([]);
@@ -136,7 +132,6 @@ export default function StudioPage() {
   const [voiceTestText, setVoiceTestText] = useState('');
   const [directorJson, setDirectorJson] = useState('');
   const [directionMode, setDirectionMode] = useState<DirectionMode>('reviewer');
-  const [directionWarning, setDirectionWarning] = useState('');
   const [lockedDirection, setLockedDirection] = useState(false);
   const [directionReport, setDirectionReport] = useState<DirectionReviewResult | null>(null);
   const [busy, setBusy] = useState(false);
@@ -367,7 +362,6 @@ export default function StudioPage() {
     setScenes([]);
     setAssets([]);
     setSubtitleOverrides(null);
-    setDraggedAsset(null);
     setVisionMatches([]);
     setVisionDirection({ cues: [], needs: [], cuts: [] });
     setLastAppliedVision([]);
@@ -385,7 +379,6 @@ export default function StudioPage() {
     setVoiceTestText('');
     setDirectorJson('');
     setDirectionMode('reviewer');
-    setDirectionWarning('');
     setDirectionReport(null);
     setLockedDirection(false);
     setApproved(false);
@@ -517,7 +510,7 @@ export default function StudioPage() {
         !window.confirm('Changed narration requires new voice generation for affected scenes. Continue?')) return false;
       setTitle(plan.title);setScenes(assignSequentialAssets(next,assets));
       if(next.length!==scenes.length || next.some((s,i)=>s.narration!==scenes[i]?.narration)) setSubtitleOverrides(null);
-      setApproved(false);setError('');setDirectionWarning('');setDirectionReport(null);
+      setApproved(false);setError('');setDirectionReport(null);
       setLockedDirection(true);
       setStatus('Populated '+next.length+' storyboard beats. Review narration and record voice in Stage 3.');
        return true;
@@ -584,99 +577,6 @@ export default function StudioPage() {
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   };
-  const runDirectionEngine = async (mode: DirectionMode) => {
-    if (busy) return;
-    setDirectionWarning('');
-    setError('');
-    // Reject before preparing images or contacting the provider.
-    const reviewerInput = mode === 'reviewer' ? parseDirectionReviewerInput(directorJson) : null;
-    if (reviewerInput && !reviewerInput.valid) {
-      setDirectionWarning(EMPTY_DIRECTION_WARNING);
-      return;
-    }
-    if (!script.trim()) {
-      setDirectionWarning('Paste a script in Section 1 before running the Direction Engine.');
-      return;
-    }
-    if (mode === 'reviewer' && !assets.length) {
-      setDirectionWarning('Import the visuals in Section 3 first. Direction Reviewer needs actual images to verify visualIndex assignments.');
-      return;
-    }
-    setBusy(true); setApproved(false); setDirectionReport(null); setStatus('Preparing Direction ' + mode + '…');
-    try {
-      if (assets.length > 40) throw new Error('The current vision API supports a maximum of 40 uploaded images per analysis.');
-      const sheets = assets.length ? await makeContactSheets(assets, setStatus) : [];
-      const reviewerPlan = reviewerInput && reviewerInput.valid ? reviewerInput.plan : null;
-      const response = await fetch('/api/studio/analyze-visuals', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          mode, script, style: styleDescription,
-          batchSize, plan: reviewerPlan,
-          scenes: (reviewerPlan?.scenes ?? scenes).map(s => ({
-            title: s.title, narration: s.narration, visualPrompt: s.visualPrompt,
-            visualIndex: s.visualIndex, duration: s.duration, transition: s.transition,
-          })),
-          assets: assets.map((asset, index) => ({ index, name: asset.name })),
-          sheets,
-        }),
-      });
-      const body = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(String(body.error || 'Direction analysis failed.'));
-      if (!body.plan) throw new Error('Direction engine did not return a valid scene plan.');
-      const plan = parseGeneratedDirection(body.plan);
-      if (mode === 'generator') setDirectorJson(JSON.stringify(body.plan, null, 2));
-      const report: DirectionReviewResult = {
-        mode, plan,
-        matches: Array.isArray(body.matches) ? body.matches : [],
-        direction: {
-          cues: Array.isArray(body.cues) ? body.cues : [],
-          needs: Array.isArray(body.needs) ? body.needs : [],
-          cuts: Array.isArray(body.cuts) ? body.cuts : [],
-        },
-        findings: Array.isArray(body.findings) ? body.findings : [],
-        transitionFixes: Array.isArray(body.transitionFixes) ? body.transitionFixes : [],
-        model: body.model, cached: Boolean(body.cached),
-      };
-      setDirectionReport(report);
-      setVisionMatches(report.matches);
-      setVisionDirection(report.direction);
-      setStatus((body.cached ? 'Cached result. ' : '') + 'Direction ' + mode +
-        ' ready for approval: ' + plan.scenes.length + ' scenes, ' +
-        report.direction.needs.length + ' missing visuals, ' +
-        report.findings.length + ' review findings. Nothing was automatically applied.');
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
-  };
-
-  const applyDirectionImprovements = () => {
-    if (!directionReport || busy) return;
-    const report = directionReport;
-    const proposed = lockDirectionScenes(scenes,report.plan.scenes);
-    if (scenes.some(s => s.audioUrl) && proposed.some(s => !s.audioUrl) &&
-        !window.confirm('Some generated/revised narration differs from your recorded audio. Applying will require new voice generation for those scenes. Continue?')) return;
-
-    let merged = proposed.map((scene, i) =>
-      report.transitionFixes?.some(fix => fix.sceneIndex === i)
-        ? { ...scene, transition: 'none' as const } : scene);
-    const matches = applyVisualSuggestions(merged, assets, report.matches);
-    merged = applyVisualCues(matches.scenes, report.direction.cues);
-    const pending = attachPendingAssets(merged, report.direction.needs, assets.length);
-    setScenes(assignSequentialAssets(pending.scenes,assets));
-    if (merged.length !== scenes.length || merged.some((s, i) => s.narration !== scenes[i]?.narration)) {
-      setSubtitleOverrides(null);
-    }
-    setTitle(report.plan.title || title);
-    setVisionMatches([]);
-    setLastAppliedVision(matches.details);
-    setApproved(false);
-    setError('');
-    setDirectionReport(null);
-    setLockedDirection(true);
-    setStatus('Reviewed improvements applied: ' + matches.assigned + ' image matches, ' +
-      report.direction.cues.length + ' timed visual actions, ' +
-      pending.added + ' pending asset slots. Ready slots are staged, not silent new video cuts.');
-  };
-
   const uploadPendingVariation = async (sceneId: string, slotId: string, file: File) => {
     if (busy) return;
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
