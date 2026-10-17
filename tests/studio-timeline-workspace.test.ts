@@ -4,7 +4,7 @@ import path from 'node:path';
 import { applyChannelSubtitleSettings,DEFAULT_CHANNEL_SUBTITLES } from '@/lib/subtitlePresets';
 import { draftFromScript,type StudioScene } from '@/lib/studio/plan';
 const page=readFileSync(path.join(process.cwd(),'app/studio/page.tsx'),'utf8');
-const tab=page.split('{activeTab === 5 &&')[1]?.split('{activeTab === 6 &&')[0]??'';
+const tab=page.split('{activeTab === 3 &&')[1]?.split('{activeTab === 4 &&')[0]??'';
 describe('Rebuild Step 5 — integrated zero-shift caption studio',()=>{
   it('provides four-preset customization, real renderer sandbox and channel persistence',()=>{
     expect(tab).toContain('CHANNEL_SUBTITLE_PRESETS.map');
