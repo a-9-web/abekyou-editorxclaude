@@ -67,12 +67,12 @@ describe('Rebuild 1.5 — isolated on-disk project folders',()=>{
     const two=await createProject('Two '+randomBytes(3).toString('hex'));
     ownedSlugs.push(one.slug,two.slug);
     await Promise.all([
-      updateProject(one.slug,1,{title:'One',script:'One narration',activeTab:5}),
+      updateProject(one.slug,1,{title:'One',script:'One narration',activeTab:3}),
       updateProject(two.slug,1,{title:'Two',script:'Two narration',activeTab:2}),
     ]);
     expect((await readProject(one.slug)).script).toBe('One narration');
     expect((await readProject(two.slug)).script).toBe('Two narration');
-    expect((await readProject(one.slug)).activeTab).toBe(5);
+    expect((await readProject(one.slug)).activeTab).toBe(3);
   });
 
   it('copies existing uploads into project assets and renames MP4 to final_<slug>.mp4',async()=>{
