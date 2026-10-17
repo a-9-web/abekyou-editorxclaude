@@ -2,7 +2,7 @@ import { describe,expect,it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 const page=readFileSync(path.join(process.cwd(),'app/studio/page.tsx'),'utf8');
-const tab=page.split('{activeTab === 6 &&')[1]?.split('{activeTab > 1 &&')[0]??'';
+const tab=page.split('{activeTab === 4 &&')[1]?.split('{activeTab > 1 &&')[0]??'';
 const renderer=readFileSync(path.join(process.cwd(),'app/api/render/route.ts'),'utf8');
 describe('Step 6 — cinema and pre-flight export console',()=>{
   it('previews the true composition with controls and matching caption/music props',()=>{
