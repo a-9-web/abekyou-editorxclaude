@@ -380,6 +380,69 @@ export default function StudioPage() {
     setStatus('New blank Studio project ready. Uploaded media files remain on disk; delete them separately if needed.');
   };
 
+  const editChannelStyle=(key:'name'|'assetPromptTemplate'|'storyboardPromptTemplate',value:string)=>{
+    setChannelStyles(current=>current.map(style=>style.id===channelStyleId?{...style,[key]:value}:style));
+  };
+  const addChannelStyle=()=>{
+    const id='my-style-'+Date.now().toString(36);
+    const style={...currentChannelStyle,id,name:'New Channel Style'};
+    setChannelStyles(current=>[...current,style]);setChannelStyleId(id);
+  };
+  const persistChannelStyles=async()=>{
+    if(styleSaving)return;
+    setStyleSaving(true);setError('');
+    try{
+      const response=await fetch('/api/studio/channel-styles',{method:'PUT',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({styles:channelStyles})});
+      const body=await response.json().catch(()=>({}));
+      if(!response.ok)throw new Error(String(body.error||'Style save failed.'));
+      setChannelStyles(normalizeChannelStyles(body.styles));
+      setStatus('Channel style templates saved to public/storage/channel_styles.json.');
+    }catch(err){setError(err instanceof Error?err.message:String(err));}
+    finally{setStyleSaving(false);}
+  };
+  const saveVoicePersona=()=>{
+    const name=personaName.trim();
+    if(!name||name.length>60){setError('Give the voice profile a name (1–60 characters).');return;}
+    const profile:VoiceProfile={name,engine:voiceEngine,voice,kokoroVoice,
+      geminiVoiceModel,geminiVoiceName,geminiVoiceStyle};
+    const next=[...voiceProfiles.filter(item=>item.name!==name),profile];
+    saveVoiceProfiles(window.localStorage,next);setVoiceProfiles(next);setPersonaSelection(name);
+    setStatus('Voice persona saved: '+name);
+  };
+  const loadVoicePersona=(name:string)=>{
+    setPersonaSelection(name);
+    const chosen=voiceProfiles.find(item=>item.name===name);
+    if(!chosen)return;
+    setVoiceEngine(chosen.engine);setVoice(chosen.voice);setKokoroVoice(chosen.kokoroVoice);
+    setGeminiVoiceModel(chosen.geminiVoiceModel);setGeminiVoiceName(chosen.geminiVoiceName);
+    setGeminiVoiceStyle(chosen.geminiVoiceStyle);setApproved(false);
+  };
+  const splitBeat=(index:number)=>{
+    try{
+      if(scenes[index].audioUrl&&!window.confirm('Splitting this beat invalidates its recorded audio. Continue?'))return;
+      setScenes(current=>splitStoryboardBeat(current,index));
+      setSubtitleOverrides(null);setApproved(false);setLastExport(null);
+      setStatus('Beat split. Regenerate narration for the two new segments.');
+    }catch(err){setError(err instanceof Error?err.message:String(err));}
+  };
+  const addStoryboardArt=async(index:number,files:FileList|null)=>{
+    if(!files?.length||busy)return;
+    setBusy(true);setError('');
+    try{
+      const expanded=await expandVisualFiles(Array.from(files),setStatus);
+      const saved:StudioAsset[]=[];
+      for(const file of expanded){
+        const uploaded=await uploadProjectMedia(projectSlug,file,'assets');
+        saved.push({name:file.name,url:uploaded.url});
+      }
+      const first=assets.length;
+      setAssets(current=>[...current,...saved]);
+      setScene(index,{visualIndex:first,imageUrl:''});
+      setStatus('Artwork assigned to storyboard beat '+(index+1)+'.');
+    }catch(err){setError(err instanceof Error?err.message:String(err));}finally{setBusy(false);}
+  };
+
   const createDraft = () => {
     try {
       const plan = draftFromScript(title, script);
@@ -537,7 +600,7 @@ export default function StudioPage() {
     const matches = applyVisualSuggestions(merged, assets, report.matches);
     merged = applyVisualCues(matches.scenes, report.direction.cues);
     const pending = attachPendingAssets(merged, report.direction.needs, assets.length);
-    setScenes(pending.scenes);
+    setScenes(assignSequentialAssets(pending.scenes,assets));
     if (merged.length !== scenes.length || merged.some((s, i) => s.narration !== scenes[i]?.narration)) {
       setSubtitleOverrides(null);
     }
