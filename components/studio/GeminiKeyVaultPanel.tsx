@@ -24,10 +24,16 @@ export function GeminiKeyVaultPanel({onError}:{onError:(message:string)=>void}){
   },[]);
   useEffect(()=>{
     let mounted=true;
-    void load().catch(err=>{if(mounted)onError(err instanceof Error?err.message:String(err));})
+    void fetch('/api/studio/gemini-keys',{cache:'no-store'})
+      .then(async response=>{
+        const data=await response.json().catch(()=>({}));
+        if(!response.ok)throw new Error(String(data.error||'Could not load vault.'));
+        if(mounted)setKeys(Array.isArray(data.keys)?data.keys:[]);
+      })
+      .catch(err=>{if(mounted)onError(err instanceof Error?err.message:String(err));})
       .finally(()=>{if(mounted)setLoading(false);});
     return ()=>{mounted=false;};
-  },[load,onError]);
+  },[onError]);
   const action=async(method:'POST'|'PATCH'|'DELETE',data:Record<string,string>)=>{
     if(busy)return;
     setBusy(true);setMessage('');
