@@ -22,6 +22,7 @@ import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
 import { DEFAULT_CHANNEL_STYLES,styleById,normalizeChannelStyles,type ChannelStyle } from '@/lib/studio/channel-styles';
 import {loadVoiceProfiles,saveVoiceProfiles,type VoiceProfile} from '@/lib/studio/voice-profiles';
 import {assignSequentialAssets,splitStoryboardBeat} from '@/lib/studio/storyboard';
+import {insertStoryboardScene,deleteStoryboardScene,moveStoryboardScene,updateStoryboardNarration} from '@/lib/studio/storyboard-ops';
 import { applyNarrationResult, applySingleSceneNarration, voiceRouteForEngine, KOKORO_VOICES,
   type VoiceEngine, type KokoroVoice, type NarrationResponse } from '@/lib/studio/production-voice';
 import { PendingAssetDropZone } from '@/components/studio/PendingAssetDropZone';
@@ -85,6 +86,16 @@ export default function StudioPage() {
   const [channelStyles,setChannelStyles] = useState<ChannelStyle[]>(DEFAULT_CHANNEL_STYLES);
   const [channelStyleId,setChannelStyleId] = useState('stickman');
   const [styleSaving,setStyleSaving] = useState(false);
+  const [styleDraft,setStyleDraft] = useState<ChannelStyle|null>(null);
+  const [styleDeleteConfirmation,setStyleDeleteConfirmation] = useState<string|null>(null);
+  const [storyboardZoom,setStoryboardZoom] = useState(100);
+  const [narratorScene,setNarratorScene] = useState<number|null>(null);
+  const [narratorPanel,setNarratorPanel] = useState<'voiceover'|'avatar'>('voiceover');
+  const [narratorApplyAll,setNarratorApplyAll] = useState(false);
+  const [selectedVoiceChoice,setSelectedVoiceChoice] = useState('');
+  const [assetDragOver,setAssetDragOver] = useState(false);
+  const [musicPanel,setMusicPanel] = useState(false);
+  const [elementsPanel,setElementsPanel] = useState(false);
   const [voiceProfiles,setVoiceProfiles] = useState<VoiceProfile[]>([]);
   const [personaName,setPersonaName] = useState('');
   const [personaSelection,setPersonaSelection] = useState('');
@@ -381,25 +392,40 @@ export default function StudioPage() {
   };
 
   const editChannelStyle=(key:'name'|'assetPromptTemplate'|'storyboardPromptTemplate',value:string)=>{
-    setChannelStyles(current=>current.map(style=>style.id===channelStyleId?{...style,[key]:value}:style));
+    setStyleDraft(current=>current?{...current,[key]:value}:null);
   };
   const addChannelStyle=()=>{
-    const id='my-style-'+Date.now().toString(36);
-    const style={...currentChannelStyle,id,name:'New Channel Style'};
-    setChannelStyles(current=>[...current,style]);setChannelStyleId(id);
+    if(channelStyles.length>=40)return;
+    const id='my-style-'+crypto.randomUUID().slice(0,12);
+    setStyleDraft({...currentChannelStyle,id,name:'New Channel Style'});
+    setStyleDeleteConfirmation(null);
   };
-  const persistChannelStyles=async()=>{
-    if(styleSaving)return;
+  const persistChannelStyles=async(next:ChannelStyle[])=>{
+    if(styleSaving)return false;
     setStyleSaving(true);setError('');
     try{
       const response=await fetch('/api/studio/channel-styles',{method:'PUT',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({styles:channelStyles})});
+        body:JSON.stringify({styles:next})});
       const body=await response.json().catch(()=>({}));
       if(!response.ok)throw new Error(String(body.error||'Style save failed.'));
       setChannelStyles(normalizeChannelStyles(body.styles));
       setStatus('Channel style templates saved to public/storage/channel_styles.json.');
-    }catch(err){setError(err instanceof Error?err.message:String(err));}
+      return true;
+    }catch(err){setError(err instanceof Error?err.message:String(err));return false;}
     finally{setStyleSaving(false);}
+  };
+  const saveStyleDraft=async()=>{
+    if(!styleDraft)return;
+    const next=channelStyles.some(style=>style.id===styleDraft.id)?
+      channelStyles.map(style=>style.id===styleDraft.id?styleDraft:style):[...channelStyles,styleDraft];
+    if(await persistChannelStyles(next)){setChannelStyleId(styleDraft.id);setStyleDraft(null);setStyleDeleteConfirmation(null);}
+  };
+  const deleteChannelStyle=async(id:string)=>{
+    if(DEFAULT_CHANNEL_STYLES.some(style=>style.id===id))return;
+    if(styleDeleteConfirmation!==id){setStyleDeleteConfirmation(id);return;}
+    if(await persistChannelStyles(channelStyles.filter(style=>style.id!==id))){
+      setStyleDeleteConfirmation(null);setStyleDraft(null);setChannelStyleId('stickman');
+    }
   };
   const saveVoicePersona=()=>{
     const name=personaName.trim();
@@ -417,6 +443,38 @@ export default function StudioPage() {
     setVoiceEngine(chosen.engine);setVoice(chosen.voice);setKokoroVoice(chosen.kokoroVoice);
     setGeminiVoiceModel(chosen.geminiVoiceModel);setGeminiVoiceName(chosen.geminiVoiceName);
     setGeminiVoiceStyle(chosen.geminiVoiceStyle);setApproved(false);
+  };
+  const insertScene=(index:number)=>{
+    try{
+      setScenes(current=>insertStoryboardScene(current,index,crypto.randomUUID()));
+      setApproved(false);setLastExport(null);setSubtitleOverrides(null);
+    }catch(err){setError(err instanceof Error?err.message:String(err));}
+  };
+  const deleteScene=(id:string)=>{
+    setScenes(current=>deleteStoryboardScene(current,id));
+    setApproved(false);setLastExport(null);setSubtitleOverrides(null);
+  };
+  const reorderScene=(from:number,to:number)=>{
+    setScenes(current=>moveStoryboardScene(current,from,to));
+    setApproved(false);setLastExport(null);setSubtitleOverrides(null);
+  };
+  const applyNarratorChoice=()=>{
+    if(narratorScene===null)return;
+    if(narratorPanel!=='voiceover')return;
+    let profile=voiceProfiles.find(x=>x.name===selectedVoiceChoice);
+    if(!profile){
+      const [engine,voiceChoice]=selectedVoiceChoice.split(':');
+      profile={name:engine==='gemini'?voiceChoice+' · Gemini':voiceChoice+' · Kokoro',
+        engine:engine==='gemini'?'gemini':'kokoro',voice,
+        kokoroVoice:engine==='kokoro'?voiceChoice as KokoroVoice:kokoroVoice,
+        geminiVoiceModel,geminiVoiceName:engine==='gemini'?voiceChoice:geminiVoiceName,
+        geminiVoiceStyle};
+    }
+    const chosen=profile;
+    setScenes(current=>current.map((scene,i)=>(narratorApplyAll||i===narratorScene)
+      ?{...scene,voicePersona:chosen}:scene));
+    setNarratorScene(null);setApproved(false);
+    setStatus('Voice assigned. Regenerate narration to hear the selected persona.');
   };
   const splitBeat=(index:number)=>{
     try{
@@ -716,16 +774,17 @@ export default function StudioPage() {
     }catch(err){setError(err instanceof Error?err.message:String(err));}finally{setBusy(false);}
   };
 
-  const requestProductionVoice = async (text: string, sceneNumber: number): Promise<NarrationResponse> => {
-    const parameters = voiceEngine === 'gemini'
-      ? { text, voice: geminiVoiceName, model: geminiVoiceModel, style: geminiVoiceStyle }
-      : voiceEngine === 'kokoro' ? { text, voice: kokoroVoice } : { text, voice };
-    const call = () => fetch(voiceRouteForEngine(voiceEngine), {
+  const requestProductionVoice = async (text: string, sceneNumber: number, persona?:VoiceProfile): Promise<NarrationResponse> => {
+    const engine=persona?.engine??voiceEngine;
+    const parameters = engine === 'gemini'
+      ? { text, voice: persona?.geminiVoiceName??geminiVoiceName, model: persona?.geminiVoiceModel??geminiVoiceModel, style: persona?.geminiVoiceStyle??geminiVoiceStyle }
+      : engine === 'kokoro' ? { text, voice: persona?.kokoroVoice??kokoroVoice } : { text, voice: persona?.voice??voice };
+    const call = () => fetch(voiceRouteForEngine(engine), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(parameters),
     });
     let response = await call();
-    if (response.status === 429 && voiceEngine === 'gemini') {
+    if (response.status === 429 && engine === 'gemini') {
       setStatus('Waiting for Gemini TTS quota cooldown…');
       await new Promise(resolve => setTimeout(resolve, 8500));
       response = await call();
@@ -734,7 +793,7 @@ export default function StudioPage() {
     if (!response.ok || !data.url) throw new Error(String(data.error || 'Voice synthesis failed (HTTP ' + response.status + ')'));
     return {
       url: (await adoptProjectMedia(projectSlug,data.url,'audio',
-        'scene-'+String(sceneNumber).padStart(2,'0')+'-'+voiceEngine+(data.url.endsWith('.wav')?'.wav':'.mp3'))).url,
+        'scene-'+String(sceneNumber).padStart(2,'0')+'-'+engine+(data.url.endsWith('.wav')?'.wav':'.mp3'))).url,
       durationSeconds: typeof data.durationSeconds === 'number' && Number.isFinite(data.durationSeconds)
         ? data.durationSeconds : await mediaDuration(data.url),
       words: data.words, wordTimingStatus: data.wordTimingStatus,
@@ -755,7 +814,7 @@ export default function StudioPage() {
       for (let part=0;part<parts.length;part++) {
         const sceneIndex = index+part;
         setStatus('Generating scene ' + (index+1) + ', part ' + (part+1) + '/' + parts.length + ' via ' + voiceEngine + '…');
-        const response = await requestProductionVoice(working[sceneIndex].narration,sceneIndex+1);
+        const response = await requestProductionVoice(working[sceneIndex].narration,sceneIndex+1,working[sceneIndex].voicePersona);
         working.splice(0, working.length, ...applySingleSceneNarration(working, sceneIndex, response));
         setScenes([...working]);
         setSubtitleOverrides(null);
@@ -774,11 +833,11 @@ export default function StudioPage() {
       for (let i=0;i<working.length;i++) {
         setAudioProgress('Voicing scene '+(i+1)+' of '+working.length+' via '+(voiceEngine==='kokoro'?'Kokoro 82M':voiceEngine==='gemini'?'Gemini 3.8':'Edge-TTS')+'…');
         setStatus('Generating scene audio ' + (i+1) + '/' + working.length + ' (' + voiceEngine + ')…');
-        const response = await requestProductionVoice(working[i].narration,i+1);
+        const response = await requestProductionVoice(working[i].narration,i+1,working[i].voicePersona);
         working[i] = applyNarrationResult(working[i], response);
         setScenes([...working]);
         setSubtitleOverrides(null);
-        if (voiceEngine === 'gemini' && i < working.length-1) {
+        if ((working[i].voicePersona?.engine??voiceEngine) === 'gemini' && i < working.length-1) {
           setStatus('Gemini voice ready for scene ' + (i+1) + '. Waiting 8 seconds for the next request…');
           await new Promise(resolve => setTimeout(resolve, 8200));
         }
