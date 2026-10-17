@@ -1,6 +1,5 @@
-import 'server-only';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, stat, writeFile, chmod, rm } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile, chmod, rm } from 'node:fs/promises';
 import path from 'node:path';
 
 /** Never put API credentials under Next.js public/: it would expose them at a URL. */
