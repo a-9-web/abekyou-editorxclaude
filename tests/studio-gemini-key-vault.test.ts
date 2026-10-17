@@ -3,12 +3,13 @@ import {readFile,rm,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {NextRequest} from 'next/server';
 import {
-  GEMINI_VAULT_PATH,addGeminiKey,listGeminiKeys,deleteGeminiKey,
+  GEMINI_VAULT_PATH,maskGeminiKey,addGeminiKey,listGeminiKeys,deleteGeminiKey,
   updateGeminiKey,acquireGeminiKey,finishGeminiKey,runGeminiKeyPool,
 } from '@/lib/studio/gemini-key-vault';
 import {GET,POST,PATCH,DELETE} from '@/app/api/studio/gemini-keys/route';
 const keyOne='AIza'+ 'A'.repeat(35);
 const keyTwo='AIza'+ 'B'.repeat(35);
+const aqKey='AQ'+ 'C'.repeat(31)+'84xP';
 const req=(method:string,body?:unknown,hostname='localhost')=>new NextRequest(
   'http://'+hostname+':3000/api/studio/gemini-keys',{
     method,headers:method==='GET'?undefined:{'Content-Type':'application/json'},
@@ -46,6 +47,25 @@ describe('Gemini key vault private storage and automatic rotation',()=>{
     await expect(addGeminiKey(keyOne,'duplicate')).rejects.toThrow('already stored');
     expect(await deleteGeminiKey(added.id)).toBe(true);
     expect(await listGeminiKeys()).toHaveLength(0);
+  });
+  it('accepts AQ-prefixed credentials and masks the first 6 and last 4 characters',async()=>{
+    expect(maskGeminiKey(keyOne)).toBe(keyOne.slice(0,6)+'…'+keyOne.slice(-4));
+    expect(maskGeminiKey(aqKey)).toBe(aqKey.slice(0,6)+'…84xP');
+    const stored=await addGeminiKey(aqKey,'Cloud account AQ');
+    expect(stored.maskedKey).toBe(aqKey.slice(0,6)+'…84xP');
+    expect(stored.label).toBe('Cloud account AQ');
+    expect(JSON.stringify(stored)).not.toContain(aqKey);
+    const list=await listGeminiKeys();
+    expect(list).toEqual([stored]);
+    expect(JSON.stringify(list)).not.toContain(aqKey);
+    expect((await readFile(GEMINI_VAULT_PATH,'utf8')).includes(aqKey)).toBe(true);
+    await expect(addGeminiKey(aqKey,'duplicate AQ')).rejects.toThrow('already stored');
+  });
+  it('rejects malformed or too-short keys regardless of prefix',async()=>{
+    for(const candidate of ['AIzaTooShort','AQTooShort','XX'+'X'.repeat(32),'AQ'+'x'.repeat(19),'AQ'+'x'.repeat(20)+'!']){
+      await expect(addGeminiKey(candidate,'Invalid')).rejects.toThrow('must start with AIza or AQ');
+    }
+    expect(await listGeminiKeys()).toEqual([]);
   });
   it('leases independent available keys and cools down a rate-limited credential',async()=>{
     const a=await addGeminiKey(keyOne,'A'),b=await addGeminiKey(keyTwo,'B');
@@ -97,6 +117,17 @@ describe('localhost vault management API',()=>{
     expect((await disabled.json()).key.status).toBe('invalid');
     const deleted=await DELETE(req('DELETE',{id:output.key.id}));
     expect((await deleted.json()).deleted).toBe(true);
+  });
+  it('accepts AQ keys through the management API without returning unmasked material',async()=>{
+    const response=await POST(req('POST',{label:'Account AQ',key:aqKey}));
+    expect(response.status).toBe(201);
+    const created=await response.json();
+    expect(created.key.maskedKey).toBe(aqKey.slice(0,6)+'…84xP');
+    expect(JSON.stringify(created)).not.toContain(aqKey);
+    const listed=await GET(req('GET'));
+    expect(listed.status).toBe(200);
+    expect(JSON.stringify(await listed.json())).not.toContain(aqKey);
+    expect((await DELETE(req('DELETE',{id:created.key.id}))).status).toBe(200);
   });
   it('rejects nonlocal access and malformed keys without persisting them',async()=>{
     const remote=await GET(req('GET',undefined,'example.com'));
