@@ -1,5 +1,5 @@
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {mkdir,readFile,rm,stat} from 'node:fs/promises';
+import {readFile,rm,stat} from 'node:fs/promises';
 import path from 'node:path';
 import {NextRequest} from 'next/server';
 import {
