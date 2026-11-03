@@ -1,6 +1,20 @@
-export const GEMINI_VOICE_MODELS = ['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts'] as const;
-export const GEMINI_PREBUILT_VOICES = ['Kore','Puck','Charon','Zephyr','Fenrir'] as const;
+export const GEMINI_VOICE_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'] as const;
+export const GEMINI_PREBUILT_VOICES = [
+  'Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede',
+  'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba',
+  'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar',
+  'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi',
+  'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat',
+] as const;
 export type GeminiVoiceModel = typeof GEMINI_VOICE_MODELS[number];
+export type GeminiPrebuiltVoice = typeof GEMINI_PREBUILT_VOICES[number];
+
+/**
+ * Conservative batching target for the 8,192-token TTS input window.
+ * Gemini's TTS model does not expose token counting, so longer narration is
+ * split automatically at word boundaries instead of rejected by a UI limit.
+ */
+export const GEMINI_TTS_REQUEST_CHUNK_CHARS = 6_000;
 
 export function speechRequest(model: GeminiVoiceModel, text: string, style: string, voice: string) {
   return {
