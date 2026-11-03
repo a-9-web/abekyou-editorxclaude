@@ -9,9 +9,10 @@ import {
 import {
   GEMINI_PREBUILT_VOICES,
   type GeminiPrebuiltVoice,
-} from '@/lib/studio/gemini-voice';
+  type GeminiVoiceModel,
+} from '@/lib/studio/gemini-voice-constants';
 
-type GeminiModel = 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts';
+type GeminiModel = GeminiVoiceModel;
 type GeminiVoice = GeminiPrebuiltVoice;
 
 interface VoiceProfile {
