@@ -9,14 +9,12 @@ import {
   extractGeminiWav,
   type GeminiVoiceModel,
 } from '@/lib/studio/gemini-voice';
-import { MAX_VOICEOVER_SCRIPT_LENGTH, parseVoiceoverScript } from '@/lib/studio/voiceover-script';
+import { parseVoiceoverScript } from '@/lib/studio/voiceover-script';
 import { buildVoiceoverProductionPlan, assembleVoiceoverWav, type VoiceoverAudioPart, type VoiceoverProductionStep } from '@/lib/studio/voiceover-production';
 import { runGeminiKeyPool } from '@/lib/studio/gemini-key-vault';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-
-const MAX_SPEECH_REQUESTS = 40;
 
 /** Generates all spoken sections and assembles them with exact script pauses. */
 export async function POST(request: NextRequest) {
@@ -37,11 +35,11 @@ export async function POST(request: NextRequest) {
   const model = raw.model ?? 'gemini-3.8-flash-tts';
   const voice = raw.voice ?? 'Charon';
 
-  if (!script.trim() || script.length > MAX_VOICEOVER_SCRIPT_LENGTH || style.length > 400 ||
+  if (!script.trim() ||
       !GEMINI_VOICE_MODELS.some(item => item === model) ||
       !GEMINI_PREBUILT_VOICES.some(item => item === voice)) {
     return NextResponse.json({
-      error: 'Provide a script of 1–50,000 characters, character direction up to 400 characters, and a supported Gemini voice/model.',
+      error: 'Provide spoken narration and a supported Gemini voice/model.',
     }, { status: 400 });
   }
 
@@ -58,12 +56,6 @@ export async function POST(request: NextRequest) {
   if (!speechSteps.length) {
     return NextResponse.json({ error: 'Add some spoken narration before generating a voiceover.' }, { status: 400 });
   }
-  if (speechSteps.length > MAX_SPEECH_REQUESTS) {
-    return NextResponse.json({
-      error: 'This script creates too many separate voice sections. Use fewer [VOICE: ...] changes so that no more than 40 Gemini requests are needed.',
-    }, { status: 400 });
-  }
-
   const audioParts: VoiceoverAudioPart[] = [];
   try {
     for (const step of plan) {
