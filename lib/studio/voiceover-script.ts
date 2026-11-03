@@ -4,8 +4,6 @@
  * Anything inside square brackets is treated as a non-spoken direction.
  * Pauses are timeline events; they are not sent to Gemini as spoken text.
  */
-export const MAX_VOICEOVER_SCRIPT_LENGTH = 50_000;
-
 export type VoiceoverDirectiveKind = 'sfx' | 'music' | 'silence' | 'voice' | 'unknown';
 
 interface SourceRange {
@@ -95,10 +93,6 @@ function parseDirective(raw: string, source: string, sourceStart: number, source
  */
 export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
   if (typeof source !== 'string') throw new TypeError('Voiceover script must be a string.');
-  if (source.length > MAX_VOICEOVER_SCRIPT_LENGTH) {
-    throw new Error('Voiceover script is too long (50,000 characters max).');
-  }
-
   const segments: VoiceoverScriptSegment[] = [];
   const tokenPattern = /\[([^\]\r\n]*)\]|---|\.\.\.|(?<!\*)\*([^*\r\n]+)\*(?!\*)|(?<![A-Za-z0-9])_([^_\r\n]+)_(?![A-Za-z0-9])/g;
   let cursor = 0;
