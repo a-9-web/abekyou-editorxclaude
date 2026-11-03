@@ -18,6 +18,8 @@ export interface VoiceoverSpeechSegment extends SourceRange {
   kind: 'speech';
   text: string;
   delivery: 'default' | 'soft';
+  /** Active [VOICE: ...] direction inherited from the script, when present. */
+  voiceDirection?: string;
 }
 
 export interface VoiceoverPauseSegment extends SourceRange {
@@ -100,6 +102,7 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
   const segments: VoiceoverScriptSegment[] = [];
   const tokenPattern = /\[([^\]\r\n]*)\]|---|\.\.\.|(?<!\*)\*([^*\r\n]+)\*(?!\*)|(?<![A-Za-z0-9])_([^_\r\n]+)_(?![A-Za-z0-9])/g;
   let cursor = 0;
+  let activeVoiceDirection = '';
 
   const addSpeech = (text: string, start: number, end: number, delivery: 'default' | 'soft') => {
     const leading = text.length - text.trimStart().length;
@@ -111,6 +114,7 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
       kind: 'speech',
       text: clean,
       delivery,
+      ...(activeVoiceDirection ? { voiceDirection: activeVoiceDirection } : {}),
       sourceStart,
       sourceEnd: Math.min(end, sourceEnd),
       sourceLine: sourceLineAt(source, sourceStart),
@@ -125,7 +129,9 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
     const token = match[0];
     const end = index + token.length;
     if (token.startsWith('[')) {
-      segments.push(parseDirective(match[1] ?? '', source, index, end));
+      const directive = parseDirective(match[1] ?? '', source, index, end);
+      segments.push(directive);
+      if (directive.directive === 'voice') activeVoiceDirection = directive.value.trim();
     } else if (token === '---') {
       segments.push({
         kind: 'pause',
