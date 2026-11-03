@@ -57,8 +57,9 @@ describe('voiceover script parser', () => {
     expect(parsed.segments).toHaveLength(1);
   });
 
-  it('rejects scripts beyond the existing Studio 50,000-character limit', () => {
-    expect(() => parseVoiceoverScript('a'.repeat(50_001))).toThrow(/50,000 characters/);
+  it('parses scripts beyond the old 50,000-character application cap', () => {
+    const script = 'a'.repeat(50_001);
+    expect(parseVoiceoverScript(script).spokenText).toBe(script);
   });
   it('attaches the active voice direction to each following speech segment until reset', () => {
     const parsed = parseVoiceoverScript(
