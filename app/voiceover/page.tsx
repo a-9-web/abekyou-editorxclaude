@@ -384,6 +384,10 @@ export default function VoiceoverPage() {
                           segment.kind === 'pause' ? (segment.pauseType === 'silence' ? 'Complete silence' : 'Breath / hesitation') + ' · ' + (segment.durationMs / 1000).toFixed(1) + 's' :
                           segment.value || 'Empty direction'}
                       </p>
+                      {segment.kind === 'speech' && <p className="mt-2 text-[11px] leading-5 text-violet-200/80">
+                        Tone: {segment.voiceDirection || 'Character default'}
+                        {segment.delivery === 'soft' ? ' · softer, closer delivery' : ''}
+                      </p>}
                     </div>
                   ))}
                 </div>
