@@ -488,9 +488,8 @@ export default function VoiceoverPage() {
         </div>
 
         <div className="mt-6 rounded-xl border border-amber-400/15 bg-amber-400/[0.04] p-4 text-xs leading-6 text-slate-400">
-          <strong className="text-amber-200">Current stage:</strong> Script parsing, character profiles, and short Gemini auditions are connected.
-          Full-length audio assembly with exact pause placement and subtitle alignment is the next implementation stage.
-          SFX and music directions are preserved as timeline notes; they are not synthesized by Gemini TTS.
+          <strong className="text-amber-200">Production notes:</strong> Full-script Gemini narration assembles generated speech sections with your scripted pauses.
+          SFX and music remain non-spoken notes and are not mixed into the audio yet. Gemini does not return word-level acoustic alignment, so precise word-by-word subtitle timing is not available in this workspace yet.
         </div>
       </div>
     </main>
