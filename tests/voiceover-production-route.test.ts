@@ -77,7 +77,7 @@ describe('full-script Gemini voiceover production API', () => {
     expect(firstRequest.input[0].content[0].text).toBe('First line.');
     expect(secondRequest.input[0].content[0].text).toBe('Then softly.');
     expect(secondRequest.input[0].content[0].annotations[0].style).toContain('quieter and more intimate');
-    expect(secondRequest.input[0].content[0].annotations[0].style).toContain('softer, closer');
+    expect(secondRequest.input[0].content[0].annotations[0].style).toContain('Softer and more intimate');
 
     const saved = path.join(process.cwd(), 'public', body.url.slice(1));
     try {
@@ -87,6 +87,41 @@ describe('full-script Gemini voiceover production API', () => {
     } finally {
       await unlink(saved).catch(() => {});
     }
+  });
+
+  it('accepts long scripts and character directions and automatically splits narration', async () => {
+    const audio = wave();
+    provider
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio.toString('base64') }] }],
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio.toString('base64') }] }],
+      }), { status: 200 }));
+
+    const script = ('Long narration sentence. ').repeat(300);
+    const style = ('A consistent, warm, expressive character voice. ').repeat(12);
+    const response = await call({
+      script,
+      style,
+      voice: 'Sulafat',
+      model: 'gemini-3.8-flash-tts',
+    });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.speechRequests).toBe(2);
+    expect(provider).toHaveBeenCalledTimes(2);
+    const combinedText = provider.mock.calls
+      .map(call => JSON.parse(call[1].body).input[0].content[0].text)
+      .join(' ');
+    expect(combinedText).toBe(script.trim());
+    const firstStyle = JSON.parse(provider.mock.calls[0][1].body)
+      .input[0].content[0].annotations[0].style;
+    expect(firstStyle).toContain(style.trim());
+
+    const saved = path.join(process.cwd(), 'public', body.url.slice(1));
+    await unlink(saved).catch(() => {});
   });
 
   it('rejects a script without spoken narration without contacting Gemini', async () => {
