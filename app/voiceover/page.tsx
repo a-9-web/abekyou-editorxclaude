@@ -332,8 +332,30 @@ export default function VoiceoverPage() {
               placeholder={'Write your narration here…\n\n[VOICE: quieter, more reflective]\n*This line is softer.*\n\n---\n\n[SFX: distant thunder]'}
             />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-              <span>{script.length.toLocaleString()} / 50,000 characters</span>
+              <span>{script.length.toLocaleString()} / {MAX_VOICEOVER_SCRIPT_LENGTH.toLocaleString()} characters</span>
               <span>{speechWords} spoken words · {segmentCount} timeline events</span>
+            </div>
+            <div className="mt-4 rounded-xl border border-violet-400/20 bg-violet-400/[0.045] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-white">Generate the full script</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-400">Gemini narrates the spoken sections and preserves scripted pauses.</p>
+                </div>
+                <button type="button" onClick={() => void generateVoiceover()}
+                  disabled={productionBusy || busy || !profilesLoaded || !speechWords || !!parsed.error}
+                  className="liquid-btn-primary px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
+                  {productionBusy ? 'Generating voiceover…' : 'Generate script voiceover'}
+                </button>
+              </div>
+              {productionStatus && <p role="status" className="mt-3 text-xs text-slate-300">{productionStatus}</p>}
+              {productionError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/[0.06] p-3 text-xs text-rose-200">{productionError}</p>}
+              {productionUrl && <div className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] p-3">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-emerald-200">Voiceover ready · {durationLabel}</p>
+                  <a href={productionUrl} download="abekyo-voiceover.wav" className="text-xs font-semibold text-emerald-200 underline underline-offset-4">Download WAV</a>
+                </div>
+                <audio controls preload="none" src={productionUrl} className="w-full" />
+              </div>}
             </div>
 
             <div className="mt-6 border-t border-white/10 pt-5">
