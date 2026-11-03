@@ -67,7 +67,6 @@ export async function POST(request: NextRequest) {
       // The key vault paces each credential independently. When this script
       // needs another section immediately, wait once for the normal 4.5s
       // interval rather than misreporting the pacing delay as a quota failure.
-      let pacedWaitMs = 0;
       let pooled: Awaited<ReturnType<typeof runGeminiKeyPool>>;
       while (true) {
         pooled = await runGeminiKeyPool(async apiKey => {
@@ -85,12 +84,13 @@ export async function POST(request: NextRequest) {
           }
         });
 
-        if (pooled.response || pooled.configured === 0 ||
-            pooled.retryAfterMs > 5000 || pacedWaitMs + pooled.retryAfterMs + 50 > 5000) break;
+        if (pooled.response || pooled.configured === 0 || pooled.retryAfterMs > 5000) break;
 
+        // Normal per-key pacing/in-flight delays are not quota failures.
+        // Keep waiting while the key vault reports a short availability delay;
+        // longer cooldowns still return a proper 429 below.
         const waitMs = Math.max(250, pooled.retryAfterMs + 50);
         await new Promise(resolve => setTimeout(resolve, waitMs));
-        pacedWaitMs += waitMs;
       }
 
       if (!pooled.response) {
