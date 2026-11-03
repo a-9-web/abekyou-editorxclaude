@@ -274,6 +274,9 @@ export default function VoiceoverPage() {
 
   const speechWords = parsed.result?.wordCount ?? 0;
   const segmentCount = parsed.result?.segments.length ?? 0;
+  const profileEditable = profileMode !== 'view';
+  const durationLabel = productionDuration === null ? '' :
+    Math.floor(productionDuration / 60) + ':' + String(Math.floor(productionDuration % 60)).padStart(2, '0');
 
   return (
     <main className="studio-ui min-h-screen px-4 pb-20 text-slate-100 sm:px-6">
