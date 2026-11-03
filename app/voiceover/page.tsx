@@ -120,6 +120,10 @@ export default function VoiceoverPage() {
     setModel(profile.model);
     setVoice(profile.voice);
     setStyle(profile.style);
+    setProductionUrl('');
+    setProductionDuration(null);
+    setProductionStatus('');
+    setProductionError('');
   };
 
   const saveProfile = () => {
@@ -156,6 +160,10 @@ export default function VoiceoverPage() {
       setProfiles(next);
       setActiveProfileId(nextProfile.id);
       setProfileMode('view');
+      setProductionUrl('');
+      setProductionDuration(null);
+      setProductionStatus('');
+      setProductionError('');
       setError('');
       setStatus((profileMode === 'new' ? 'Created character: ' : 'Saved character: ') + cleanName);
     } catch {
@@ -473,7 +481,7 @@ export default function VoiceoverPage() {
               <textarea id="preview-text" value={previewText} maxLength={500} onChange={event => setPreviewText(event.target.value)}
                 className="studio-step-input min-h-[88px] w-full resize-y px-3 py-3 text-xs leading-6" />
               <div className="mt-1 text-right text-[10px] text-slate-600">{previewText.length}/500</div>
-              <button type="button" onClick={() => void audition()} disabled={busy || !profilesLoaded}
+              <button type="button" onClick={() => void audition()} disabled={busy || productionBusy || !profilesLoaded}
                 className="liquid-btn-primary mt-3 w-full px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
                 {busy ? 'Generating sample…' : 'Generate voice sample'}
               </button>
