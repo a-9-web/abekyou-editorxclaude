@@ -445,10 +445,23 @@ export default function VoiceoverPage() {
                 placeholder="Describe the character's stable vocal identity and default delivery…" />
               <div className="mt-1 text-right text-[10px] text-slate-600">{style.length}/400</div>
 
-              <button type="button" onClick={saveProfile}
-                className="liquid-btn-primary mt-4 w-full px-4 py-3 text-sm font-semibold">
-                Save character profile
-              </button>
+              {profileMode === 'view' ? (
+                <button type="button" onClick={startEditingProfile} disabled={!profilesLoaded || !activeProfileId}
+                  className="liquid-btn-primary mt-4 w-full px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
+                  Edit selected character
+                </button>
+              ) : (
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  <button type="button" onClick={cancelProfileEdit}
+                    className="rounded-lg border border-white/10 px-4 py-3 text-sm font-semibold text-slate-300 hover:bg-white/[0.06]">
+                    Cancel
+                  </button>
+                  <button type="button" onClick={saveProfile}
+                    className="liquid-btn-primary px-4 py-3 text-sm font-semibold">
+                    {profileMode === 'new' ? 'Save new character' : 'Save changes'}
+                  </button>
+                </div>
+              )}
             </section>
 
             <section className="liquid-glass-panel p-4 sm:p-5">
