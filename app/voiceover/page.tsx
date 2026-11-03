@@ -363,6 +363,11 @@ export default function VoiceoverPage() {
                 <h3 className="text-sm font-semibold text-white">Parsed timeline</h3>
                 <span className="text-[11px] text-slate-500">Source order preserved</span>
               </div>
+              <p className="mb-3 text-xs leading-5 text-slate-500">
+                Directions are parsed automatically from your script; tone is not inferred by AI yet.
+                A voice direction applies to following speech until the next voice direction.
+                Italics request a softer register. Other lines use the selected character’s permanent voice direction.
+              </p>
               {parsed.error ? (
                 <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{parsed.error}</p>
               ) : parsed.result?.segments.length ? (
