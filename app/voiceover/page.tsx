@@ -19,6 +19,8 @@ interface VoiceProfile {
   style: string;
 }
 
+type ProfileEditorMode = 'view' | 'edit' | 'new';
+
 const STORAGE_KEY = 'abekyo.voiceover.profiles.v1';
 const DEFAULT_JOE: VoiceProfile = {
   id: 'joe',
@@ -59,7 +61,7 @@ function readProfiles(): VoiceProfile[] {
 }
 
 function eventLabel(segment: VoiceoverScriptSegment): string {
-  if (segment.kind === 'speech') return segment.delivery === 'soft' ? 'Soft delivery' : 'Narration';
+  if (segment.kind === 'speech') return segment.delivery === 'soft' ? 'Speech · softer register' : 'Speech';
   if (segment.kind === 'pause') return segment.pauseType === 'silence' ? 'Silence' : 'Breath pause';
   return segment.directive === 'unknown' ? 'Direction' : segment.directive.toUpperCase();
 }
@@ -85,6 +87,12 @@ export default function VoiceoverPage() {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
+  const [profileMode, setProfileMode] = useState<ProfileEditorMode>('view');
+  const [productionBusy, setProductionBusy] = useState(false);
+  const [productionUrl, setProductionUrl] = useState('');
+  const [productionDuration, setProductionDuration] = useState<number | null>(null);
+  const [productionStatus, setProductionStatus] = useState('');
+  const [productionError, setProductionError] = useState('');
 
   useEffect(() => {
     const loaded = readProfiles();
