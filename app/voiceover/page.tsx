@@ -178,6 +178,10 @@ export default function VoiceoverPage() {
     setVoice('Charon');
     setStyle('');
     setSampleUrl('');
+    setProductionUrl('');
+    setProductionDuration(null);
+    setProductionStatus('');
+    setProductionError('');
     setProfileMode('new');
     setStatus('New character draft. Save it to add it to your saved characters.');
     setError('');
