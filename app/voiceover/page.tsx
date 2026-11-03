@@ -1,0 +1,365 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import {
+  parseVoiceoverScript,
+  type VoiceoverScriptSegment,
+} from '@/lib/studio/voiceover-script';
+
+type GeminiModel = 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts';
+type GeminiVoice = 'Kore' | 'Puck' | 'Charon' | 'Zephyr' | 'Fenrir';
+
+interface VoiceProfile {
+  id: string;
+  name: string;
+  model: GeminiModel;
+  voice: GeminiVoice;
+  style: string;
+}
+
+const STORAGE_KEY = 'abekyo.voiceover.profiles.v1';
+const DEFAULT_JOE: VoiceProfile = {
+  id: 'joe',
+  name: 'Joe',
+  model: 'gemini-3.8-flash-tts',
+  voice: 'Charon',
+  style: 'Deep, warm, grounded, contemplative, slightly melancholic male narrator. Intimate and honest, never an announcer. Speak slowly at 0.85–0.90x with deliberate phrasing, soft breaths before weighty lines, gentle downward clause endings. Close-mic, dry studio sound, no echo.',
+};
+const SAMPLE_SCRIPT = \`Somewhere along the way, we stopped asking what we actually wanted.
+
+[VOICE: more intimate, restrained]
+*Not because we found the answer...*
+
+We just got comfortable with the noise.
+
+---
+
+And silence started feeling unfamiliar.
+
+[SFX: distant room tone]\`;
+
+const VOICES: GeminiVoice[] = ['Kore', 'Puck', 'Charon', 'Zephyr', 'Fenrir'];
+
+function readProfiles(): VoiceProfile[] {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || 'null');
+    if (!Array.isArray(parsed)) return [DEFAULT_JOE];
+    const valid = parsed.filter((item): item is VoiceProfile =>
+      !!item && typeof item === 'object' &&
+      typeof item.id === 'string' && typeof item.name === 'string' &&
+      (item.model === 'gemini-3.8-flash-tts' || item.model === 'gemini-3.8-flash-lite-tts') &&
+      VOICES.includes(item.voice) && typeof item.style === 'string',
+    ).slice(0, 30);
+    return valid.length ? valid : [DEFAULT_JOE];
+  } catch {
+    return [DEFAULT_JOE];
+  }
+}
+
+function eventLabel(segment: VoiceoverScriptSegment): string {
+  if (segment.kind === 'speech') return segment.delivery === 'soft' ? 'Soft delivery' : 'Narration';
+  if (segment.kind === 'pause') return segment.pauseType === 'silence' ? 'Silence' : 'Breath pause';
+  return segment.directive === 'unknown' ? 'Direction' : segment.directive.toUpperCase();
+}
+
+function eventClass(segment: VoiceoverScriptSegment): string {
+  if (segment.kind === 'speech') return 'border-white/10 bg-white/[0.035]';
+  if (segment.kind === 'pause') return 'border-amber-400/20 bg-amber-400/[0.06]';
+  if (segment.directive === 'sfx' || segment.directive === 'music') return 'border-sky-400/20 bg-sky-400/[0.06]';
+  return 'border-violet-400/20 bg-violet-400/[0.06]';
+}
+
+export default function VoiceoverPage() {
+  const [script, setScript] = useState(SAMPLE_SCRIPT);
+  const [profiles, setProfiles] = useState<VoiceProfile[]>([DEFAULT_JOE]);
+  const [profilesLoaded, setProfilesLoaded] = useState(false);
+  const [activeProfileId, setActiveProfileId] = useState('joe');
+  const [profileName, setProfileName] = useState(DEFAULT_JOE.name);
+  const [model, setModel] = useState<GeminiModel>(DEFAULT_JOE.model);
+  const [voice, setVoice] = useState<GeminiVoice>(DEFAULT_JOE.voice);
+  const [style, setStyle] = useState(DEFAULT_JOE.style);
+  const [previewText, setPreviewText] = useState('The truth is, some things only become clear when everything gets quiet.');
+  const [sampleUrl, setSampleUrl] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const loaded = readProfiles();
+    setProfiles(loaded);
+    const joe = loaded.find(profile => profile.id === 'joe') || loaded[0];
+    setActiveProfileId(joe.id);
+    setProfileName(joe.name);
+    setModel(joe.model);
+    setVoice(joe.voice);
+    setStyle(joe.style);
+    setProfilesLoaded(true);
+  }, []);
+
+  const parsed = useMemo(() => {
+    try {
+      return { result: parseVoiceoverScript(script), error: '' };
+    } catch (err) {
+      return { result: null, error: err instanceof Error ? err.message : 'Could not parse this script.' };
+    }
+  }, [script]);
+
+  const saveProfile = () => {
+    const cleanName = profileName.trim();
+    if (!cleanName || cleanName.length > 60) {
+      setError('Give this character a name between 1 and 60 characters.');
+      return;
+    }
+    if (style.trim().length > 400) {
+      setError('Voice direction must be 400 characters or fewer.');
+      return;
+    }
+    const nextProfile: VoiceProfile = {
+      id: activeProfileId || crypto.randomUUID(),
+      name: cleanName,
+      model,
+      voice,
+      style: style.trim(),
+    };
+    const next = [...profiles.filter(item => item.id !== nextProfile.id), nextProfile].slice(0, 30);
+    setProfiles(next);
+    setActiveProfileId(nextProfile.id);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setError('');
+      setStatus('Saved character profile: ' + cleanName);
+    } catch {
+      setError('Could not save the profile in browser storage.');
+    }
+  };
+
+  const createProfile = () => {
+    const id = crypto.randomUUID();
+    setActiveProfileId(id);
+    setProfileName('New character');
+    setModel('gemini-3.8-flash-tts');
+    setVoice('Charon');
+    setStyle('');
+    setSampleUrl('');
+    setStatus('New profile ready. Set its voice direction and save it.');
+    setError('');
+  };
+
+  const selectProfile = (id: string) => {
+    const chosen = profiles.find(profile => profile.id === id);
+    if (!chosen) return;
+    setActiveProfileId(chosen.id);
+    setProfileName(chosen.name);
+    setModel(chosen.model);
+    setVoice(chosen.voice);
+    setStyle(chosen.style);
+    setSampleUrl('');
+    setStatus('Loaded character profile: ' + chosen.name);
+    setError('');
+  };
+
+  const audition = async () => {
+    if (busy) return;
+    if (!previewText.trim() || previewText.trim().length > 500) {
+      setError('Preview text must contain 1–500 characters.');
+      return;
+    }
+    if (style.trim().length > 400) {
+      setError('Voice direction must be 400 characters or fewer.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setStatus('Generating a Gemini voice sample…');
+    setSampleUrl('');
+    try {
+      const response = await fetch('/api/studio/voice-gemini', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ text: previewText.trim(), style: style.trim(), voice, model }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || typeof payload.url !== 'string') {
+        throw new Error(typeof payload.error === 'string' ? payload.error : 'Gemini could not generate this sample.');
+      }
+      setSampleUrl(payload.url);
+      setStatus('Voice sample generated. Listen before using this character.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Voice sample failed.');
+      setStatus('');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const speechWords = parsed.result?.wordCount ?? 0;
+  const segmentCount = parsed.result?.segments.length ?? 0;
+
+  return (
+    <main className="studio-ui min-h-screen px-4 pb-20 text-slate-100 sm:px-6">
+      <header className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-4 border-b border-white/10 py-5">
+        <div className="flex items-center gap-3">
+          <Link href="/" className="grid size-10 place-items-center rounded-xl border border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10" aria-label="Back to Studio">←</Link>
+          <div>
+            <div className="text-base font-bold tracking-tight text-white">Abekyo <span className="text-violet-300">Voiceover</span></div>
+            <div className="text-[11px] uppercase tracking-[0.14em] text-slate-500">Script · Character · Narration</div>
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="rounded-full border border-violet-400/20 bg-violet-400/[0.06] px-3 py-1.5 text-xs text-violet-200">Gemini TTS</span>
+          <Link href="/" className="text-xs text-slate-400 hover:text-white">Project library</Link>
+        </div>
+      </header>
+
+      <div className="mx-auto max-w-[1440px] pt-8">
+        <div className="mb-8 max-w-3xl">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">Narration workspace</p>
+          <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">Give your script a voice.</h1>
+          <p className="mt-3 text-sm leading-6 text-slate-400">
+            Write narration naturally. Put production directions in square brackets, use dashes for silence,
+            and save recurring characters so their voice settings stay consistent.
+          </p>
+        </div>
+
+        <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(360px,0.85fr)]">
+          <section className="liquid-glass-panel min-w-0 p-4 sm:p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-semibold text-white">01 · Script</h2>
+                <p className="mt-1 text-xs text-slate-500">Only ordinary text is spoken. Directions remain production notes.</p>
+              </div>
+              <button type="button" onClick={() => setScript(SAMPLE_SCRIPT)}
+                className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/[0.06]">
+                Load example
+              </button>
+            </div>
+            <textarea
+              aria-label="Voiceover script"
+              value={script}
+              onChange={event => setScript(event.target.value)}
+              spellCheck
+              className="studio-step-input min-h-[330px] w-full resize-y px-4 py-4 font-mono text-[13px] leading-7 text-slate-200"
+              placeholder={'Write your narration here…\n\n[VOICE: quieter, more reflective]\n*This line is softer.*\n\n---\n\n[SFX: distant thunder]'}
+            />
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span>{script.length.toLocaleString()} / 50,000 characters</span>
+              <span>{speechWords} spoken words · {segmentCount} timeline events</span>
+            </div>
+
+            <div className="mt-6 border-t border-white/10 pt-5">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold text-white">Parsed timeline</h3>
+                <span className="text-[11px] text-slate-500">Source order preserved</span>
+              </div>
+              {parsed.error ? (
+                <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{parsed.error}</p>
+              ) : parsed.result?.segments.length ? (
+                <div className="space-y-2">
+                  {parsed.result.segments.map((segment, index) => (
+                    <div key={segment.sourceStart + '-' + segment.sourceEnd + '-' + index}
+                      className={'rounded-xl border px-3 py-3 ' + eventClass(segment)}>
+                      <div className="mb-1 flex items-center justify-between gap-3">
+                        <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">{eventLabel(segment)}</span>
+                        <span className="text-[10px] tabular-nums text-slate-600">Line {segment.sourceLine}</span>
+                      </div>
+                      <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-200">
+                        {segment.kind === 'speech' ? segment.text :
+                          segment.kind === 'pause' ? (segment.pauseType === 'silence' ? 'Complete silence' : 'Breath / hesitation') + ' · ' + (segment.durationMs / 1000).toFixed(1) + 's' :
+                          segment.value || 'Empty direction'}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="rounded-xl border border-white/10 bg-white/[0.025] p-4 text-sm text-slate-500">Your parsed narration and direction events will appear here.</p>
+              )}
+            </div>
+          </section>
+
+          <div className="space-y-5">
+            <section className="liquid-glass-panel p-4 sm:p-5">
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-semibold text-white">02 · Character voice</h2>
+                  <p className="mt-1 text-xs text-slate-500">Saved locally in this browser</p>
+                </div>
+                <button type="button" onClick={createProfile}
+                  className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-400/10">
+                  + New
+                </button>
+              </div>
+
+              <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="saved-profile">Saved characters</label>
+              <select id="saved-profile" value={activeProfileId} onChange={event => selectProfile(event.target.value)}
+                disabled={!profilesLoaded}
+                className="studio-step-input mb-4 w-full px-3 py-3 text-sm">
+                {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+              </select>
+
+              <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="character-name">Character name</label>
+              <input id="character-name" value={profileName} maxLength={60} onChange={event => setProfileName(event.target.value)}
+                className="studio-step-input mb-4 w-full px-3 py-3 text-sm" placeholder="Joe" />
+
+              <div className="mb-4 grid grid-cols-2 gap-3">
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="gemini-model">Gemini model</label>
+                  <select id="gemini-model" value={model} onChange={event => setModel(event.target.value as GeminiModel)}
+                    className="studio-step-input w-full px-2 py-3 text-xs">
+                    <option value="gemini-3.8-flash-tts">Flash TTS</option>
+                    <option value="gemini-3.8-flash-lite-tts">Flash-Lite TTS</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="gemini-voice">Base voice</label>
+                  <select id="gemini-voice" value={voice} onChange={event => setVoice(event.target.value as GeminiVoice)}
+                    className="studio-step-input w-full px-2 py-3 text-xs">
+                    {VOICES.map(item => <option key={item} value={item}>{item}</option>)}
+                  </select>
+                </div>
+              </div>
+
+              <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="voice-style">Permanent voice direction <span className="text-slate-600">· max 400 characters</span></label>
+              <textarea id="voice-style" value={style} maxLength={400} onChange={event => setStyle(event.target.value)}
+                className="studio-step-input min-h-[130px] w-full resize-y px-3 py-3 text-xs leading-6"
+                placeholder="Describe the character's stable vocal identity and default delivery…" />
+              <div className="mt-1 text-right text-[10px] text-slate-600">{style.length}/400</div>
+
+              <button type="button" onClick={saveProfile}
+                className="liquid-btn-primary mt-4 w-full px-4 py-3 text-sm font-semibold">
+                Save character profile
+              </button>
+            </section>
+
+            <section className="liquid-glass-panel p-4 sm:p-5">
+              <div className="mb-4">
+                <h2 className="text-lg font-semibold text-white">03 · Audition voice</h2>
+                <p className="mt-1 text-xs leading-5 text-slate-500">Generate a short sample before committing to a full narration.</p>
+              </div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="preview-text">Test sentence</label>
+              <textarea id="preview-text" value={previewText} maxLength={500} onChange={event => setPreviewText(event.target.value)}
+                className="studio-step-input min-h-[88px] w-full resize-y px-3 py-3 text-xs leading-6" />
+              <div className="mt-1 text-right text-[10px] text-slate-600">{previewText.length}/500</div>
+              <button type="button" onClick={() => void audition()} disabled={busy || !profilesLoaded}
+                className="liquid-btn-primary mt-3 w-full px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
+                {busy ? 'Generating sample…' : 'Generate voice sample'}
+              </button>
+              {sampleUrl && <div className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] p-3">
+                <p className="mb-2 text-xs font-semibold text-emerald-200">Sample ready</p>
+                <audio controls preload="none" src={sampleUrl} className="w-full" />
+              </div>}
+              {status && <p role="status" className="mt-3 text-xs text-slate-400">{status}</p>}
+              {error && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/[0.06] p-3 text-xs text-rose-200">{error}</p>}
+            </section>
+          </div>
+        </div>
+
+        <div className="mt-6 rounded-xl border border-amber-400/15 bg-amber-400/[0.04] p-4 text-xs leading-6 text-slate-400">
+          <strong className="text-amber-200">Current stage:</strong> Script parsing, character profiles, and short Gemini auditions are connected.
+          Full-length audio assembly with exact pause placement and subtitle alignment is the next implementation stage.
+          SFX and music directions are preserved as timeline notes; they are not synthesized by Gemini TTS.
+        </div>
+      </div>
+    </main>
+  );
+}
