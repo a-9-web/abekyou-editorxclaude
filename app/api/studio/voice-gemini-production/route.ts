@@ -58,15 +58,18 @@ export async function POST(request: NextRequest) {
         }
       });
       if (!pooled.response) {
-      const seconds=Math.ceil(pooled.retryAfterMs/1000);
-      return NextResponse.json({
-        error:pooled.configured===0?'Add a Gemini key in the Studio vault or configure GEMINI_API_KEY.':
-          'All Gemini keys are busy, cooling down or unavailable. Please retry after '+seconds+' seconds.',
-        code:pooled.configured===0?'NO_GEMINI_KEYS':'RATE_LIMITED',
-        retryAfterMs:pooled.retryAfterMs,
-      },{status:pooled.configured===0?503:429,
-        headers:pooled.configured===0?undefined:{'Retry-After':String(seconds)}});
-    }
+        const seconds = Math.ceil(pooled.retryAfterMs / 1000);
+        return NextResponse.json({
+          error: pooled.configured === 0
+            ? 'Add a Gemini key in the Studio vault or configure GEMINI_API_KEY.'
+            : 'All Gemini keys are busy, cooling down or unavailable. Please retry after ' + seconds + ' seconds.',
+          code: pooled.configured === 0 ? 'NO_GEMINI_KEYS' : 'RATE_LIMITED',
+          retryAfterMs: pooled.retryAfterMs,
+        }, {
+          status: pooled.configured === 0 ? 503 : 429,
+          headers: pooled.configured === 0 ? undefined : { 'Retry-After': String(seconds) },
+        });
+      }
       const response = pooled.response;
       if (!response.ok) {
         const error = response.status === 429 ? 'Gemini TTS quota/rate limit exceeded.' :
