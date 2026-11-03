@@ -107,7 +107,7 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
   const addSpeech = (text: string, start: number, end: number, delivery: 'default' | 'soft') => {
     // Keep physical source lines separate so the parsed timeline can show the
     // effective delivery direction for each line.
-    for (const lineMatch of text.matchAll(/[^\\r\\n]+/g)) {
+    for (const lineMatch of text.matchAll(/[^\r\n]+/g)) {
       const line = lineMatch[0];
       const leading = line.length - line.trimStart().length;
       const clean = line.trim();
