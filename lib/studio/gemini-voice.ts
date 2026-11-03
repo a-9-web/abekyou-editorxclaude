@@ -10,9 +10,10 @@ export type GeminiVoiceModel = typeof GEMINI_VOICE_MODELS[number];
 export type GeminiPrebuiltVoice = typeof GEMINI_PREBUILT_VOICES[number];
 
 /**
- * Conservative batching target for the 8,192-token TTS input window.
- * Gemini's TTS model does not expose token counting, so longer narration is
- * split automatically at word boundaries instead of rejected by a UI limit.
+ * Internal batching target, not a product input limit. Gemini 3.8 TTS has a
+ * 32k-token context window; since this app does not token-count transcripts,
+ * it uses a conservative character target and splits longer narration at
+ * word boundaries instead of rejecting the user's full script.
  */
 export const GEMINI_TTS_REQUEST_CHUNK_CHARS = 6_000;
 
