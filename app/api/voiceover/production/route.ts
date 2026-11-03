@@ -64,9 +64,8 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      // The key vault paces each credential independently. When this script
-      // needs another section immediately, wait once for the normal 4.5s
-      // interval rather than misreporting the pacing delay as a quota failure.
+      // The key vault paces each credential independently. Wait through
+      // normal short pacing/in-flight delays instead of reporting them as quota failures.
       let pooled: Awaited<ReturnType<typeof runGeminiKeyPool>>;
       while (true) {
         pooled = await runGeminiKeyPool(async apiKey => {
