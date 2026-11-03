@@ -404,43 +404,43 @@ export default function VoiceoverPage() {
                   <h2 className="text-lg font-semibold text-white">02 · Character voice</h2>
                   <p className="mt-1 text-xs text-slate-500">Saved locally in this browser</p>
                 </div>
-                <button type="button" onClick={createProfile}
-                  className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-400/10">
+                <button type="button" onClick={createProfile} disabled={!profilesLoaded || profileEditable || profiles.length >= 30}
+                  className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-400/10 disabled:cursor-not-allowed disabled:opacity-40">
                   + New
                 </button>
               </div>
 
               <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="saved-profile">Saved characters</label>
               <select id="saved-profile" value={activeProfileId} onChange={event => selectProfile(event.target.value)}
-                disabled={!profilesLoaded}
+                disabled={!profilesLoaded || profileEditable}
                 className="studio-step-input mb-4 w-full px-3 py-3 text-sm">
                 {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
               </select>
 
               <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="character-name">Character name</label>
-              <input id="character-name" value={profileName} maxLength={60} onChange={event => setProfileName(event.target.value)}
+              <input id="character-name" value={profileName} maxLength={60} readOnly={!profileEditable} onChange={event => setProfileName(event.target.value)}
                 className="studio-step-input mb-4 w-full px-3 py-3 text-sm" placeholder="Joe" />
 
               <div className="mb-4 grid grid-cols-2 gap-3">
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="gemini-model">Gemini model</label>
-                  <select id="gemini-model" value={model} onChange={event => setModel(event.target.value as GeminiModel)}
-                    className="studio-step-input w-full px-2 py-3 text-xs">
+                  <select id="gemini-model" value={model} onChange={event => setModel(event.target.value as GeminiModel)} disabled={!profileEditable}
+                    className="studio-step-input w-full px-2 py-3 text-xs disabled:opacity-75">
                     <option value="gemini-3.8-flash-tts">Flash TTS</option>
                     <option value="gemini-3.8-flash-lite-tts">Flash-Lite TTS</option>
                   </select>
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="gemini-voice">Base voice</label>
-                  <select id="gemini-voice" value={voice} onChange={event => setVoice(event.target.value as GeminiVoice)}
-                    className="studio-step-input w-full px-2 py-3 text-xs">
+                  <select id="gemini-voice" value={voice} onChange={event => setVoice(event.target.value as GeminiVoice)} disabled={!profileEditable}
+                    className="studio-step-input w-full px-2 py-3 text-xs disabled:opacity-75">
                     {VOICES.map(item => <option key={item} value={item}>{item}</option>)}
                   </select>
                 </div>
               </div>
 
               <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="voice-style">Permanent voice direction <span className="text-slate-600">· max 400 characters</span></label>
-              <textarea id="voice-style" value={style} maxLength={400} onChange={event => setStyle(event.target.value)}
+              <textarea id="voice-style" value={style} maxLength={400} readOnly={!profileEditable} onChange={event => setStyle(event.target.value)}
                 className="studio-step-input min-h-[130px] w-full resize-y px-3 py-3 text-xs leading-6"
                 placeholder="Describe the character's stable vocal identity and default delivery…" />
               <div className="mt-1 text-right text-[10px] text-slate-600">{style.length}/400</div>
