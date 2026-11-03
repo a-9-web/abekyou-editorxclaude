@@ -103,6 +103,7 @@ function parseDirective(
 export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
   if (typeof source !== 'string') throw new TypeError('Voiceover script must be a string.');
   const segments: VoiceoverScriptSegment[] = [];
+  const lineAt = createSourceLineLookup(source);
   const tokenPattern = /\[([^\]\r\n]*)\]|---|\.\.\.|(?<!\*)\*([^*\r\n]+)\*(?!\*)|(?<![A-Za-z0-9])_([^_\r\n]+)_(?![A-Za-z0-9])/g;
   let cursor = 0;
   let activeVoiceDirection = '';
