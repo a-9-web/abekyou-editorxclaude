@@ -43,7 +43,6 @@ export async function POST(request: NextRequest) {
     const audioParts: VoiceoverAudioPart[] = [];
 
     for (const chunk of splitGeminiTtsText(text)) {
-      let pacedWaitMs = 0;
       let pooled: Awaited<ReturnType<typeof runGeminiKeyPool>>;
       while (true) {
         pooled = await runGeminiKeyPool(async apiKey => {
@@ -60,11 +59,10 @@ export async function POST(request: NextRequest) {
             clearTimeout(timer);
           }
         });
-        if (pooled.response || pooled.configured === 0 ||
-            pooled.retryAfterMs > 5000 || pacedWaitMs + pooled.retryAfterMs + 50 > 5000) break;
+        if (pooled.response || pooled.configured === 0 || pooled.retryAfterMs > 5000) break;
+        // Short waits represent the key vault's normal pacing, not provider quota.
         const waitMs = Math.max(250, pooled.retryAfterMs + 50);
         await new Promise(resolve => setTimeout(resolve, waitMs));
-        pacedWaitMs += waitMs;
       }
       if (!pooled.response) {
         const seconds = Math.ceil(pooled.retryAfterMs / 1000);
