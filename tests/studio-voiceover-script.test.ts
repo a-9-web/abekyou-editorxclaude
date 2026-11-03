@@ -60,4 +60,15 @@ describe('voiceover script parser', () => {
   it('rejects scripts beyond the existing Studio 50,000-character limit', () => {
     expect(() => parseVoiceoverScript('a'.repeat(50_001))).toThrow(/50,000 characters/);
   });
+  it('attaches the active voice direction to each following speech segment until reset', () => {
+    const parsed = parseVoiceoverScript(
+      'Default line. [VOICE: intimate, restrained] First directed line.\nSecond directed line. [VOICE:] Back to default.',
+    );
+    const speech = parsed.segments.filter(segment => segment.kind === 'speech');
+    expect(speech[0]).not.toHaveProperty('voiceDirection');
+    expect(speech[1]).toMatchObject({ voiceDirection: 'intimate, restrained' });
+    expect(speech[2]).toMatchObject({ voiceDirection: 'intimate, restrained' });
+    expect(speech[3]).not.toHaveProperty('voiceDirection');
+  });
+
 });
