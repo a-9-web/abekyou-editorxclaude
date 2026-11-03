@@ -112,6 +112,8 @@ export default function VoiceoverPage() {
 
   useEffect(() => {
     const loaded = readProfiles();
+    // Hydrate the profile editor from localStorage after client mount.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setProfiles(loaded);
     const joe = loaded.find(profile => profile.id === 'joe') || loaded[0];
     setActiveProfileId(joe.id);
