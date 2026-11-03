@@ -1,5 +1,5 @@
 import type { ParsedVoiceoverScript, VoiceoverScriptSegment } from './voiceover-script';
-import { splitGeminiTtsText } from './gemini-voice';
+import { GEMINI_TTS_REQUEST_CHUNK_CHARS, splitGeminiTtsText } from './gemini-voice';
 
 export type VoiceoverProductionStep =
   | { kind: 'speech'; text: string; style: string }
@@ -61,7 +61,7 @@ export function buildVoiceoverProductionPlan(
     const style = styleFor(baseStyle, activeDirection, segment.delivery === 'soft');
     for (const chunk of splitGeminiTtsText(segment.text)) {
       if (pendingText && pendingStyle === style &&
-          pendingText.length + 1 + chunk.length <= MAX_PRODUCTION_VOICE_TEXT) {
+          pendingText.length + 1 + chunk.length <= GEMINI_TTS_REQUEST_CHUNK_CHARS) {
         pendingText += ' ' + chunk;
       } else {
         flushSpeech();
