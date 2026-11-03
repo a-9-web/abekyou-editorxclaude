@@ -1,5 +1,5 @@
 import type { ParsedVoiceoverScript, VoiceoverScriptSegment } from './voiceover-script';
-import { MAX_PRODUCTION_VOICE_TEXT } from './production-voice';
+import { GEMINI_TTS_REQUEST_CHUNK_CHARS } from './gemini-voice';
 
 export type VoiceoverProductionStep =
   | { kind: 'speech'; text: string; style: string }
@@ -38,13 +38,9 @@ function styleFor(baseStyle: string, direction: string, soft: boolean): string {
   const parts = [
     baseStyle.trim(),
     direction.trim(),
-    soft ? 'Use a softer, closer, more introspective delivery for this passage while preserving the character voice.' : '',
+    soft ? 'Softer and more intimate delivery; preserve the same character voice.' : '',
   ].filter(Boolean);
-  const style = parts.join(' ');
-  if (style.length > 400) {
-    throw new Error('The combined character and section voice directions exceed Gemini’s 400-character limit. Shorten the permanent voice direction or the [VOICE: ...] instruction.');
-  }
-  return style;
+  return parts.join(' ');
 }
 
 /**
@@ -77,7 +73,7 @@ export function buildVoiceoverProductionPlan(
 
   const addSpeech = (segment: Extract<VoiceoverScriptSegment, { kind: 'speech' }>) => {
     const style = styleFor(baseStyle, activeDirection, segment.delivery === 'soft');
-    for (const chunk of splitSpeech(segment.text, MAX_PRODUCTION_VOICE_TEXT)) {
+    for (const chunk of splitSpeech(segment.text, GEMINI_TTS_REQUEST_CHUNK_CHARS)) {
       if (pendingText && pendingStyle === style &&
           pendingText.length + 1 + chunk.length <= MAX_PRODUCTION_VOICE_TEXT) {
         pendingText += ' ' + chunk;
