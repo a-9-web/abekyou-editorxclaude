@@ -10,7 +10,7 @@ import {
   type GeminiVoiceModel,
 } from '@/lib/studio/gemini-voice';
 import { MAX_VOICEOVER_SCRIPT_LENGTH, parseVoiceoverScript } from '@/lib/studio/voiceover-script';
-import { buildVoiceoverProductionPlan, assembleVoiceoverWav, type VoiceoverAudioPart } from '@/lib/studio/voiceover-production';
+import { buildVoiceoverProductionPlan, assembleVoiceoverWav, type VoiceoverAudioPart, type VoiceoverProductionStep } from '@/lib/studio/voiceover-production';
 import { runGeminiKeyPool } from '@/lib/studio/gemini-key-vault';
 
 export const runtime = 'nodejs';
@@ -45,7 +45,7 @@ export async function POST(request: NextRequest) {
     }, { status: 400 });
   }
 
-  let plan;
+  let plan: VoiceoverProductionStep[];
   try {
     plan = buildVoiceoverProductionPlan(parseVoiceoverScript(script), style);
   } catch (error) {
