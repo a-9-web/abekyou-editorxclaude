@@ -3,7 +3,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { GEMINI_VOICE_MODELS, GEMINI_PREBUILT_VOICES, speechRequest, extractGeminiWav, type GeminiVoiceModel } from '@/lib/studio/gemini-voice';
-import { MAX_PRODUCTION_VOICE_TEXT, wavDurationSeconds } from '@/lib/studio/production-voice';
+import { splitGeminiTtsText } from '@/lib/studio/gemini-voice';
+import { assembleVoiceoverWav, type VoiceoverAudioPart } from '@/lib/studio/voiceover-production';
 import { runGeminiKeyPool } from '@/lib/studio/gemini-key-vault';
 
 export const runtime = 'nodejs';
@@ -27,13 +28,15 @@ export async function POST(request: NextRequest) {
   const style = typeof raw.style === 'string' ? raw.style.trim() : '';
   const model = raw.model ?? 'gemini-3.8-flash-tts';
   const voice = raw.voice ?? 'Kore';
-  if (!text || text.length > MAX_PRODUCTION_VOICE_TEXT || style.length > 400 ||
+  if (!text ||
       !GEMINI_VOICE_MODELS.some(m => m === model) ||
       !GEMINI_PREBUILT_VOICES.some(v => v === voice)) {
-    return NextResponse.json({ error: 'Scene text must be 1–3000 characters, delivery notes up to 400 characters, and model/voice must be supported.' }, { status: 400 });
+    return NextResponse.json({ error: 'Provide narration text and a supported Gemini voice/model.' }, { status: 400 });
   }
   try {
+    const audioParts: VoiceoverAudioPart[] = [];
 
+    for (const chunk of splitGeminiTtsText(text)) {
     const pooled=await runGeminiKeyPool(async apiKey=>{
       const timeout = new AbortController();
       const timer = setTimeout(() => timeout.abort(), 180000);
@@ -41,7 +44,7 @@ export async function POST(request: NextRequest) {
         return await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify(speechRequest(model as GeminiVoiceModel, text, style, voice as string)),
+          body: JSON.stringify(speechRequest(model as GeminiVoiceModel, chunk, style, voice as string)),
           signal: timeout.signal,
         });
       }finally{clearTimeout(timer);}
@@ -67,16 +70,17 @@ export async function POST(request: NextRequest) {
     const body: unknown = await response.json();
     const wav = extractGeminiWav(body);
     if (!wav) return NextResponse.json({ error: 'Gemini did not return valid WAV audio.', code: 'INVALID_AUDIO' }, { status: 502 });
-    let durationSeconds: number;
-    try { durationSeconds = wavDurationSeconds(wav); }
-    catch { return NextResponse.json({ error: 'Gemini returned WAV with invalid PCM or duration metadata.', code: 'INVALID_AUDIO' }, { status: 502 }); }
+    audioParts.push({ kind: 'audio', wav });
+    }
+
+    const assembled = assembleVoiceoverWav(audioParts);
     const filename = 'gemini-production-' + randomUUID() + '.wav';
     const dir = path.join(process.cwd(), 'public', 'uploads', 'audio');
     await mkdir(dir, { recursive: true });
-    await writeFile(path.join(dir, filename), wav);
+    await writeFile(path.join(dir, filename), assembled.wav);
     return NextResponse.json({
       url: '/uploads/audio/' + filename,
-      size: wav.length, durationSeconds,
+      size: assembled.wav.length, durationSeconds: assembled.durationSeconds,
       words: [], wordTimingStatus: 'estimated',
       provider: 'gemini',
     });
