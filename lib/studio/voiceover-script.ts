@@ -157,7 +157,7 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
         durationMs: 600,
         sourceStart: index,
         sourceEnd: end,
-        sourceLine: sourceLineAt(source, index),
+        sourceLine: lineAt(index),
       });
     } else {
       const italicText = match[2] ?? match[3] ?? '';
