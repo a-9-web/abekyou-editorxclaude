@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
+  MAX_VOICEOVER_SCRIPT_LENGTH,
   parseVoiceoverScript,
   type VoiceoverScriptSegment,
 } from '@/lib/studio/voiceover-script';
