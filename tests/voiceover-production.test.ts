@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseVoiceoverScript } from '@/lib/studio/voiceover-script';
+import { GEMINI_PREBUILT_VOICES } from '@/lib/studio/gemini-voice';
 import {
   assembleVoiceoverWav,
   buildVoiceoverProductionPlan,
@@ -39,7 +40,7 @@ describe('voiceover production planning', () => {
       text: 'Say this softly.',
       style: expect.stringContaining('intimate and restrained'),
     });
-    expect(plan[1]).toMatchObject({ style: expect.stringContaining('softer, closer') });
+    expect(plan[1]).toMatchObject({ style: expect.stringContaining('Softer and more intimate') });
     expect(plan[2]).toEqual({ kind: 'pause', durationMs: 600 });
     expect(plan[3]).toMatchObject({ kind: 'speech', text: 'Return to normal.', style: 'Warm, grounded narrator' });
   });
@@ -55,12 +56,32 @@ describe('voiceover production planning', () => {
   });
 
   it('splits long speech into Gemini-sized requests without losing its text', () => {
-    const text = ('word '.repeat(800)).trim();
+    const text = ('word '.repeat(3000)).trim();
     const plan = buildVoiceoverProductionPlan(parseVoiceoverScript(text), 'Neutral');
     const speech = plan.filter(step => step.kind === 'speech');
     expect(speech.length).toBeGreaterThan(1);
-    expect(speech.every(step => step.kind === 'speech' && step.text.length <= 3000)).toBe(true);
+    expect(speech.every(step => step.kind === 'speech' && step.text.length <= 6000)).toBe(true);
     expect(speech.map(step => step.text).join(' ')).toBe(text);
+  });
+
+  it('accepts long permanent and temporary voice directions without a local style cap', () => {
+    const permanentStyle = 'Warm, grounded narrator. '.repeat(30);
+    const temporaryDirection = 'intimate, restrained, reflective. '.repeat(20);
+    const parsed = parseVoiceoverScript(`[VOICE: ${temporaryDirection}] A spoken line.`);
+    const plan = buildVoiceoverProductionPlan(parsed, permanentStyle);
+    const speech = plan.find(step => step.kind === 'speech');
+    expect(speech?.kind).toBe('speech');
+    if (speech?.kind === 'speech') {
+      expect(speech.style.length).toBeGreaterThan(400);
+      expect(speech.style).toContain(permanentStyle.trim());
+      expect(speech.style).toContain(temporaryDirection.trim());
+    }
+  });
+
+  it('exposes the full set of Gemini prebuilt voices', () => {
+    expect(GEMINI_PREBUILT_VOICES).toHaveLength(30);
+    expect(GEMINI_PREBUILT_VOICES).toContain('Sulafat');
+    expect(GEMINI_PREBUILT_VOICES).toContain('Achernar');
   });
 
   it('assembles PCM segments and inserts exact digital silence', () => {
