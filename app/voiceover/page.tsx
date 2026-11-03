@@ -114,7 +114,16 @@ export default function VoiceoverPage() {
     }
   }, [script]);
 
+  const loadProfileIntoEditor = (profile: VoiceProfile) => {
+    setActiveProfileId(profile.id);
+    setProfileName(profile.name);
+    setModel(profile.model);
+    setVoice(profile.voice);
+    setStyle(profile.style);
+  };
+
   const saveProfile = () => {
+    if (profileMode === 'view') return;
     const cleanName = profileName.trim();
     if (!cleanName || cleanName.length > 60) {
       setError('Give this character a name between 1 and 60 characters.');
@@ -124,20 +133,31 @@ export default function VoiceoverPage() {
       setError('Voice direction must be 400 characters or fewer.');
       return;
     }
+    if (profileMode === 'new' && profiles.length >= 30) {
+      setError('You can save up to 30 character profiles.');
+      return;
+    }
     const nextProfile: VoiceProfile = {
-      id: activeProfileId || crypto.randomUUID(),
+      id: profileMode === 'new' ? crypto.randomUUID() : activeProfileId,
       name: cleanName,
       model,
       voice,
       style: style.trim(),
     };
-    const next = [...profiles.filter(item => item.id !== nextProfile.id), nextProfile].slice(0, 30);
-    setProfiles(next);
-    setActiveProfileId(nextProfile.id);
+    if (!nextProfile.id) {
+      setError('Select a saved character before editing.');
+      return;
+    }
+    const next = profileMode === 'new'
+      ? [...profiles, nextProfile]
+      : profiles.map(item => item.id === nextProfile.id ? nextProfile : item);
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setProfiles(next);
+      setActiveProfileId(nextProfile.id);
+      setProfileMode('view');
       setError('');
-      setStatus('Saved character profile: ' + cleanName);
+      setStatus((profileMode === 'new' ? 'Created character: ' : 'Saved character: ') + cleanName);
     } catch {
       setError('Could not save the profile in browser storage.');
     }
