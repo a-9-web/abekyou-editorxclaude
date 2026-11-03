@@ -72,20 +72,34 @@ export async function POST(request: NextRequest) {
         continue;
       }
 
-      const pooled = await runGeminiKeyPool(async apiKey => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 180000);
-        try {
-          return await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-            body: JSON.stringify(speechRequest(model as GeminiVoiceModel, step.text, step.style, voice as string)),
-            signal: controller.signal,
-          });
-        } finally {
-          clearTimeout(timer);
-        }
-      });
+      // The key vault paces each credential independently. When this script
+      // needs another section immediately, wait once for the normal 4.5s
+      // interval rather than misreporting the pacing delay as a quota failure.
+      let pacedWaitMs = 0;
+      let pooled: Awaited<ReturnType<typeof runGeminiKeyPool>>;
+      while (true) {
+        pooled = await runGeminiKeyPool(async apiKey => {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 180000);
+          try {
+            return await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+              body: JSON.stringify(speechRequest(model as GeminiVoiceModel, step.text, step.style, voice as string)),
+              signal: controller.signal,
+            });
+          } finally {
+            clearTimeout(timer);
+          }
+        });
+
+        if (pooled.response || pooled.configured === 0 ||
+            pooled.retryAfterMs > 5000 || pacedWaitMs + pooled.retryAfterMs + 50 > 5000) break;
+
+        const waitMs = Math.max(250, pooled.retryAfterMs + 50);
+        await new Promise(resolve => setTimeout(resolve, waitMs));
+        pacedWaitMs += waitMs;
+      }
 
       if (!pooled.response) {
         const seconds = Math.ceil(pooled.retryAfterMs / 1000);
