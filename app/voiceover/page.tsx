@@ -164,25 +164,37 @@ export default function VoiceoverPage() {
   };
 
   const createProfile = () => {
-    const id = crypto.randomUUID();
-    setActiveProfileId(id);
+    if (profileMode !== 'view' || profiles.length >= 30) return;
     setProfileName('New character');
     setModel('gemini-3.8-flash-tts');
     setVoice('Charon');
     setStyle('');
     setSampleUrl('');
-    setStatus('New profile ready. Set its voice direction and save it.');
+    setProfileMode('new');
+    setStatus('New character draft. Save it to add it to your saved characters.');
     setError('');
   };
 
+  const startEditingProfile = () => {
+    if (profileMode !== 'view' || !profiles.some(item => item.id === activeProfileId)) return;
+    setProfileMode('edit');
+    setStatus('Editing character: ' + profileName);
+    setError('');
+  };
+
+  const cancelProfileEdit = () => {
+    const selected = profiles.find(profile => profile.id === activeProfileId);
+    if (selected) loadProfileIntoEditor(selected);
+    setProfileMode('view');
+    setError('');
+    setStatus('Changes discarded.');
+  };
+
   const selectProfile = (id: string) => {
+    if (profileMode !== 'view') return;
     const chosen = profiles.find(profile => profile.id === id);
     if (!chosen) return;
-    setActiveProfileId(chosen.id);
-    setProfileName(chosen.name);
-    setModel(chosen.model);
-    setVoice(chosen.voice);
-    setStyle(chosen.style);
+    loadProfileIntoEditor(chosen);
     setSampleUrl('');
     setStatus('Loaded character profile: ' + chosen.name);
     setError('');
