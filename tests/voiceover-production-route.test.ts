@@ -1,0 +1,103 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+import { readFile, unlink } from 'node:fs/promises';
+import path from 'node:path';
+import { POST } from '@/app/api/voiceover/production/route';
+
+function wave(seconds = 0.1) {
+  const samples = Math.floor(seconds * 24000);
+  const dataBytes = samples * 2;
+  const buffer = Buffer.alloc(44 + dataBytes);
+  buffer.write('RIFF', 0);
+  buffer.writeUInt32LE(buffer.length - 8, 4);
+  buffer.write('WAVE', 8);
+  buffer.write('fmt ', 12);
+  buffer.writeUInt32LE(16, 16);
+  buffer.writeUInt16LE(1, 20);
+  buffer.writeUInt16LE(1, 22);
+  buffer.writeUInt32LE(24000, 24);
+  buffer.writeUInt32LE(48000, 28);
+  buffer.writeUInt16LE(2, 32);
+  buffer.writeUInt16LE(16, 34);
+  buffer.write('data', 36);
+  buffer.writeUInt32LE(dataBytes, 40);
+  return buffer;
+}
+
+const originalKey = process.env.GEMINI_API_KEY;
+const provider = vi.fn();
+async function call(input: unknown, url = 'http://localhost:3000/api/voiceover/production') {
+  return POST(new NextRequest(url, {
+    method: 'POST',
+    body: JSON.stringify(input),
+    headers: { 'content-type': 'application/json' },
+  }));
+}
+
+beforeEach(() => {
+  process.env.GEMINI_API_KEY = 'fake-voiceover-test-key';
+  provider.mockReset();
+  vi.stubGlobal('fetch', provider);
+});
+
+afterEach(() => {
+  if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+  else process.env.GEMINI_API_KEY = originalKey;
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('full-script Gemini voiceover production API', () => {
+  it('generates speech sections, applies direction metadata, and inserts scripted pauses', async () => {
+    const audio = wave();
+    provider
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio.toString('base64') }] }],
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio.toString('base64') }] }],
+      }), { status: 200 }));
+
+    const response = await call({
+      script: 'First line.\n---\n[VOICE: quieter and more intimate]\n*Then softly.*',
+      style: 'Warm, grounded narrator',
+      voice: 'Charon',
+      model: 'gemini-3.8-flash-tts',
+    });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.url).toMatch(/^\/uploads\/audio\/gemini-voiceover-[a-z0-9-]+\.wav$/i);
+    expect(body.durationSeconds).toBeCloseTo(1.4, 3);
+    expect(body.speechRequests).toBe(2);
+    expect(provider).toHaveBeenCalledTimes(2);
+
+    const firstRequest = JSON.parse(provider.mock.calls[0][1].body);
+    const secondRequest = JSON.parse(provider.mock.calls[1][1].body);
+    expect(firstRequest.input[0].content[0].text).toBe('First line.');
+    expect(secondRequest.input[0].content[0].text).toBe('Then softly.');
+    expect(secondRequest.input[0].content[0].annotations[0].style).toContain('quieter and more intimate');
+    expect(secondRequest.input[0].content[0].annotations[0].style).toContain('softer, closer');
+
+    const saved = path.join(process.cwd(), 'public', body.url.slice(1));
+    try {
+      const output = await readFile(saved);
+      expect(output.toString('ascii', 0, 4)).toBe('RIFF');
+      expect(output.readUInt32LE(40)).toBe(67200);
+    } finally {
+      await unlink(saved).catch(() => {});
+    }
+  });
+
+  it('rejects a script without spoken narration without contacting Gemini', async () => {
+    const response = await call({ script: '[SFX: thunder]', style: '', voice: 'Charon' });
+    expect(response.status).toBe(400);
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it('is restricted to localhost', async () => {
+    const response = await call({ script: 'Hello.' }, 'https://example.com/api/voiceover/production');
+    expect(response.status).toBe(403);
+    expect(provider).not.toHaveBeenCalled();
+  });
+});
