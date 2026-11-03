@@ -105,20 +105,25 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
   let activeVoiceDirection = '';
 
   const addSpeech = (text: string, start: number, end: number, delivery: 'default' | 'soft') => {
-    const leading = text.length - text.trimStart().length;
-    const clean = text.trim();
-    if (!clean) return;
-    const sourceStart = start + leading;
-    const sourceEnd = sourceStart + clean.length;
-    segments.push({
-      kind: 'speech',
-      text: clean,
-      delivery,
-      ...(activeVoiceDirection ? { voiceDirection: activeVoiceDirection } : {}),
-      sourceStart,
-      sourceEnd: Math.min(end, sourceEnd),
-      sourceLine: sourceLineAt(source, sourceStart),
-    });
+    // Keep physical source lines separate so the parsed timeline can show the
+    // effective delivery direction for each line.
+    for (const lineMatch of text.matchAll(/[^\\r\\n]+/g)) {
+      const line = lineMatch[0];
+      const leading = line.length - line.trimStart().length;
+      const clean = line.trim();
+      if (!clean) continue;
+      const sourceStart = start + (lineMatch.index ?? 0) + leading;
+      const sourceEnd = sourceStart + clean.length;
+      segments.push({
+        kind: 'speech',
+        text: clean,
+        delivery,
+        ...(activeVoiceDirection ? { voiceDirection: activeVoiceDirection } : {}),
+        sourceStart,
+        sourceEnd: Math.min(end, sourceEnd),
+        sourceLine: sourceLineAt(source, sourceStart),
+      });
+    }
   };
 
   for (const match of source.matchAll(tokenPattern)) {
