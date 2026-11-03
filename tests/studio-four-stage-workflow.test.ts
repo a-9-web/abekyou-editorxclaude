@@ -15,7 +15,11 @@ describe('Four-stage AI Studio',()=>{
     expect(()=>normalizeChannelStyles([...DEFAULT_CHANNEL_STYLES,DEFAULT_CHANNEL_STYLES[0]])).toThrow();
     expect(()=>normalizeChannelStyles([{...DEFAULT_CHANNEL_STYLES[0],assetPromptTemplate:''}])).toThrow();
     const seed=JSON.parse(readFileSync(path.join(process.cwd(),'public','storage','channel_styles.json'),'utf8'));
-    expect(seed.styles.length).toBe(DEFAULT_CHANNEL_STYLES.length);
+    const seededStyles=normalizeChannelStyles(seed.styles);
+    expect(seededStyles.length).toBeGreaterThanOrEqual(DEFAULT_CHANNEL_STYLES.length);
+    expect(seededStyles.map(style=>style.id)).toEqual(
+      expect.arrayContaining(DEFAULT_CHANNEL_STYLES.map(style=>style.id)),
+    );
   });
   it('round-trips channel voice personas without overwriting other profiles',()=>{
     const storage=new Map<string,string>();
