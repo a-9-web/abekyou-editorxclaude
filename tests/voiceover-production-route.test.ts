@@ -108,7 +108,7 @@ describe('full-script Gemini voiceover production API', () => {
     }), { status: 200 }));
 
     const response = await call({
-      script: '[STYLE: out of breath, labored]\\nSo you sprint. <pant> You run past fatigue. <gasp>',
+      script: '[STYLE: out of breath, labored]\nSo you sprint. <pant> You run past fatigue. <gasp>',
       style: 'Quiet, reflective narrator',
       voice: 'Charon',
       model: 'gemini-3.8-flash-tts',
