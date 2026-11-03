@@ -26,7 +26,7 @@ const DEFAULT_JOE: VoiceProfile = {
   voice: 'Charon',
   style: 'Deep, warm, grounded, contemplative, slightly melancholic male narrator. Intimate and honest, never an announcer. Speak slowly at 0.85–0.90x with deliberate phrasing, soft breaths before weighty lines, gentle downward clause endings. Close-mic, dry studio sound, no echo.',
 };
-const SAMPLE_SCRIPT = \`Somewhere along the way, we stopped asking what we actually wanted.
+const SAMPLE_SCRIPT = `Somewhere along the way, we stopped asking what we actually wanted.
 
 [VOICE: more intimate, restrained]
 *Not because we found the answer...*
@@ -37,7 +37,7 @@ We just got comfortable with the noise.
 
 And silence started feeling unfamiliar.
 
-[SFX: distant room tone]\`;
+[SFX: distant room tone]`;
 
 const VOICES: GeminiVoice[] = ['Kore', 'Puck', 'Charon', 'Zephyr', 'Fenrir'];
 
