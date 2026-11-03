@@ -319,7 +319,13 @@ export default function VoiceoverPage() {
                 <h2 className="text-lg font-semibold text-white">01 · Script</h2>
                 <p className="mt-1 text-xs text-slate-500">Only ordinary text is spoken. Directions remain production notes.</p>
               </div>
-              <button type="button" onClick={() => setScript(SAMPLE_SCRIPT)}
+              <button type="button" onClick={() => {
+                setScript(SAMPLE_SCRIPT);
+                setProductionUrl('');
+                setProductionDuration(null);
+                setProductionStatus('');
+                setProductionError('');
+              }}
                 className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/[0.06]">
                 Load example
               </button>
