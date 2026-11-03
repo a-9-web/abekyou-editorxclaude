@@ -45,12 +45,16 @@ export interface ParsedVoiceoverScript {
   wordCount: number;
 }
 
-function sourceLineAt(source: string, offset: number): number {
+function createSourceLineLookup(source: string): (offset: number) => number {
+  let cursor = 0;
   let line = 1;
-  for (let i = 0; i < offset; i++) {
-    if (source.charCodeAt(i) === 10) line++;
-  }
-  return line;
+  return (offset: number) => {
+    while (cursor < offset) {
+      if (source.charCodeAt(cursor) === 10) line++;
+      cursor++;
+    }
+    return line;
+  };
 }
 
 function parseDurationMs(value: string): number | undefined {
@@ -62,7 +66,12 @@ function parseDurationMs(value: string): number | undefined {
   return milliseconds <= 120_000 ? Math.round(milliseconds) : undefined;
 }
 
-function parseDirective(raw: string, source: string, sourceStart: number, sourceEnd: number): VoiceoverDirectiveSegment {
+function parseDirective(
+  raw: string,
+  sourceStart: number,
+  sourceEnd: number,
+  lineAt: (offset: number) => number,
+): VoiceoverDirectiveSegment {
   const trimmed = raw.trim();
   const match = /^([a-z][a-z0-9_-]*)\s*:\s*([\s\S]*)$/i.exec(trimmed);
   const label = match?.[1]?.toLowerCase();
@@ -79,7 +88,7 @@ function parseDirective(raw: string, source: string, sourceStart: number, source
     raw,
     sourceStart,
     sourceEnd,
-    sourceLine: sourceLineAt(source, sourceStart),
+    sourceLine: lineAt(sourceStart),
     ...(durationMs === undefined ? {} : { durationMs }),
   };
 }
@@ -115,7 +124,7 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
         ...(activeVoiceDirection ? { voiceDirection: activeVoiceDirection } : {}),
         sourceStart,
         sourceEnd: Math.min(end, sourceEnd),
-        sourceLine: sourceLineAt(source, sourceStart),
+        sourceLine: lineAt(sourceStart),
       });
     }
   };
@@ -128,7 +137,7 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
     const token = match[0];
     const end = index + token.length;
     if (token.startsWith('[')) {
-      const directive = parseDirective(match[1] ?? '', source, index, end);
+      const directive = parseDirective(match[1] ?? '', index, end, lineAt);
       segments.push(directive);
       if (directive.directive === 'voice') activeVoiceDirection = directive.value.trim();
     } else if (token === '---') {
@@ -138,7 +147,7 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
         durationMs: 1200,
         sourceStart: index,
         sourceEnd: end,
-        sourceLine: sourceLineAt(source, index),
+        sourceLine: lineAt(index),
       });
     } else if (token === '...') {
       segments.push({
