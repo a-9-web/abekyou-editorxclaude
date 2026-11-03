@@ -1,13 +1,14 @@
-export const GEMINI_VOICE_MODELS = ['gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts'] as const;
-export const GEMINI_PREBUILT_VOICES = [
-  'Zephyr', 'Puck', 'Charon', 'Kore', 'Fenrir', 'Leda', 'Orus', 'Aoede',
-  'Callirrhoe', 'Autonoe', 'Enceladus', 'Iapetus', 'Umbriel', 'Algieba',
-  'Despina', 'Erinome', 'Algenib', 'Rasalgethi', 'Laomedeia', 'Achernar',
-  'Alnilam', 'Schedar', 'Gacrux', 'Pulcherrima', 'Achird', 'Zubenelgenubi',
-  'Vindemiatrix', 'Sadachbia', 'Sadaltager', 'Sulafat',
-] as const;
-export type GeminiVoiceModel = typeof GEMINI_VOICE_MODELS[number];
-export type GeminiPrebuiltVoice = typeof GEMINI_PREBUILT_VOICES[number];
+import {
+  GEMINI_VOICE_MODELS,
+  type GeminiVoiceModel,
+} from './gemini-voice-constants';
+
+export {
+  GEMINI_VOICE_MODELS,
+  GEMINI_PREBUILT_VOICES,
+  type GeminiVoiceModel,
+  type GeminiPrebuiltVoice,
+} from './gemini-voice-constants';
 
 /**
  * Internal batching target, not a product input limit. Gemini 3.8 TTS has a
