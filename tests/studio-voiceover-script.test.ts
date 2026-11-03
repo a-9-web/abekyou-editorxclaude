@@ -51,6 +51,18 @@ describe('voiceover script parser', () => {
     expect(parsed.spokenText).toBe('Before after.');
   });
 
+  it('supports STYLE as an alias for VOICE and preserves Gemini inline vocal tags', () => {
+    const parsed = parseVoiceoverScript(
+      '[STYLE: out of breath, labored] So you sprint. <pant> You run past fatigue. <gasp> <heavy breath>',
+    );
+
+    expect(parsed.segments[0]).toMatchObject({
+      kind: 'directive', directive: 'voice', value: 'out of breath, labored',
+    });
+    expect(parsed.spokenText).toBe('So you sprint. <pant> You run past fatigue. <gasp> <heavy breath>');
+    expect(parsed.wordCount).toBe(7);
+  });
+
   it('keeps an unmatched opening bracket as ordinary spoken text', () => {
     const parsed = parseVoiceoverScript('Say [this clearly');
     expect(parsed.spokenText).toBe('Say [this clearly');

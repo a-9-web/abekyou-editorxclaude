@@ -101,6 +101,29 @@ describe('full-script Gemini voiceover production API', () => {
     }
   }, 15_000);
 
+  it('passes native inline vocal tags to Gemini and maps STYLE to speech metadata', async () => {
+    const audio = wave();
+    provider.mockResolvedValueOnce(new Response(JSON.stringify({
+      steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio.toString('base64') }] }],
+    }), { status: 200 }));
+
+    const response = await call({
+      script: '[STYLE: out of breath, labored]\\nSo you sprint. <pant> You run past fatigue. <gasp>',
+      style: 'Quiet, reflective narrator',
+      voice: 'Charon',
+      model: 'gemini-3.8-flash-tts',
+    });
+
+    expect(response.status).toBe(200);
+    const requestBody = JSON.parse(provider.mock.calls[0][1].body);
+    expect(requestBody.input[0].content[0].text).toBe('So you sprint. <pant> You run past fatigue. <gasp>');
+    expect(requestBody.input[0].content[0].annotations[0].style).toContain('out of breath, labored');
+    expect(requestBody.input[0].content[0].annotations[0].style).toContain('Quiet, reflective narrator');
+
+    const body = await response.json();
+    await unlink(path.join(process.cwd(), 'public', body.url.slice(1))).catch(() => {});
+  }, 15_000);
+
   it('accepts long scripts and character directions and automatically splits narration', async () => {
     const audio = wave();
     provider

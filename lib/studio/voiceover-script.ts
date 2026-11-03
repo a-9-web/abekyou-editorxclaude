@@ -1,10 +1,24 @@
 /**
  * Parses a voiceover script into ordered speech, direction, and pause events.
  *
- * Anything inside square brackets is treated as a non-spoken direction.
- * Pauses are timeline events; they are not sent to Gemini as spoken text.
+ * Square-bracket blocks are Abekyo directives and are removed from the transcript.
+ * Gemini-native angle-bracket vocal tags stay inline in speech text so the model can
+ * generate momentary vocal events. Scripted pauses are assembled separately.
  */
 export type VoiceoverDirectiveKind = 'sfx' | 'music' | 'silence' | 'voice' | 'unknown';
+
+/** Gemini 3.8 TTS inline vocal and pause tags supported by the current prompting guide. */
+export const GEMINI_INLINE_VOCAL_TAGS = [
+  'argh', 'breath', 'heavy breath', 'exhales', 'cackle', 'cheer', 'chuckle',
+  'chuckles', 'cough', 'cry', 'gasp', 'giggle', 'groan', 'growl', 'grunt',
+  'grr', 'hiss', 'laugh', 'laughter', 'moan', 'pant', 'pff', 'phew', 'scream',
+  'shout', 'shriek', 'sigh', 'sighs', 'sneeze', 'snicker', 'snort', 'sob',
+  'throat-clearing', 'tsk', 'whimper', 'whispers', 'whispering', 'yawn',
+  'short pause', 'long pause',
+] as const;
+
+const GEMINI_INLINE_VOCAL_TAG_REGEX =
+  /<(?:argh|breath|heavy breath|exhales|cackle|cheer|chuckle|chuckles|cough|cry|gasp|giggle|groan|growl|grunt|grr|hiss|laugh|laughter|moan|pant|pff|phew|scream|shout|shriek|sigh|sighs|sneeze|snicker|snort|sob|throat-clearing|tsk|whimper|whispers|whispering|yawn|short pause|long pause)>/gi;
 
 interface SourceRange {
   sourceStart: number;
@@ -75,10 +89,13 @@ function parseDirective(
   const trimmed = raw.trim();
   const match = /^([a-z][a-z0-9_-]*)\s*:\s*([\s\S]*)$/i.exec(trimmed);
   const label = match?.[1]?.toLowerCase();
+  // STYLE is an alias for VOICE: both set the sustained delivery metadata
+  // applied to following speech until the next style marker or reset.
+  const normalizedLabel = label === 'style' ? 'voice' : label;
   const value = match ? match[2].trim() : trimmed;
   const known: VoiceoverDirectiveKind[] = ['sfx', 'music', 'silence', 'voice'];
-  const directive: VoiceoverDirectiveKind = label && known.includes(label as VoiceoverDirectiveKind)
-    ? label as VoiceoverDirectiveKind
+  const directive: VoiceoverDirectiveKind = normalizedLabel && known.includes(normalizedLabel as VoiceoverDirectiveKind)
+    ? normalizedLabel as VoiceoverDirectiveKind
     : 'unknown';
   const durationMs = directive === 'silence' ? parseDurationMs(value) : undefined;
   return {
@@ -95,7 +112,8 @@ function parseDirective(
 
 /**
  * Supported inline syntax:
- * - [SFX: ...], [MUSIC: ...], [SILENCE: ...], [VOICE: ...] (never spoken)
+ * - [SFX: ...], [MUSIC: ...], [SILENCE: ...], [VOICE: ...], [STYLE: ...] (never spoken)
+ * - Gemini inline vocal tags such as <gasp>, <sigh>, <pant>, <throat-clearing> (kept in transcript)
  * - --- (1.2 seconds of silence)
  * - ... (0.6 seconds of breath/hesitation)
  * - *italic* or _italic_ (softer delivery)
@@ -173,8 +191,12 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
     (segment): segment is VoiceoverSpeechSegment => segment.kind === 'speech',
   );
   const spokenText = spokenSegments.map(segment => segment.text).join(' ').replace(/\s+/g, ' ').trim();
+  // Inline vocal tags are sent to Gemini but are not lexical narration words.
   const wordCount = spokenSegments.reduce(
-    (total, segment) => total + segment.text.split(/\s+/).filter(Boolean).length,
+    (total, segment) => total + segment.text
+      .replace(GEMINI_INLINE_VOCAL_TAG_REGEX, ' ')
+      .split(/\s+/)
+      .filter(Boolean).length,
     0,
   );
 

@@ -5,6 +5,7 @@ import {
   assembleVoiceoverWav,
   buildVoiceoverProductionPlan,
 } from '@/lib/studio/voiceover-production';
+import { splitGeminiTtsText } from '@/lib/studio/gemini-voice';
 
 function wave(seconds = 0.1, sampleRate = 24000) {
   const samples = Math.floor(seconds * sampleRate);
@@ -53,6 +54,12 @@ describe('voiceover production planning', () => {
       { kind: 'pause', durationMs: 600 },
       { kind: 'pause', durationMs: 1200 },
     ]);
+  });
+
+  it('keeps multiword Gemini inline tags intact when splitting a long transcript', () => {
+    const chunks = splitGeminiTtsText('alpha <heavy breath> omega', 10);
+    expect(chunks).toEqual(['alpha', '<heavy breath>', 'omega']);
+    expect(chunks.join(' ')).toBe('alpha <heavy breath> omega');
   });
 
   it('splits long speech into Gemini-sized requests without losing its text', () => {

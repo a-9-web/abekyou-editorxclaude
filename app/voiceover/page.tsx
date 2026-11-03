@@ -35,8 +35,8 @@ const DEFAULT_JOE: VoiceProfile = {
 };
 const SAMPLE_SCRIPT = `Somewhere along the way, we stopped asking what we actually wanted.
 
-[VOICE: more intimate, restrained]
-*Not because we found the answer...*
+[STYLE: more intimate, restrained]
+*Not because we found the answer...* <sigh>
 
 We just got comfortable with the noise.
 
@@ -321,8 +321,7 @@ export default function VoiceoverPage() {
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">Narration workspace</p>
           <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">Give your script a voice.</h1>
           <p className="mt-3 text-sm leading-6 text-slate-400">
-            Write narration naturally. Put production directions in square brackets, use dashes for silence,
-            and save recurring characters so their voice settings stay consistent.
+            Write narration naturally. [VOICE: ...] or [STYLE: ...] sets sustained delivery. Inline tags such as &lt;gasp&gt; or &lt;sigh&gt; cue brief vocal events. Other square-bracket notes stay out of the transcript.
           </p>
         </div>
 
@@ -331,7 +330,7 @@ export default function VoiceoverPage() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-white">01 · Script</h2>
-                <p className="mt-1 text-xs text-slate-500">Only ordinary text is spoken. Directions remain production notes.</p>
+                <p className="mt-1 text-xs text-slate-500">Narration and Gemini inline vocal tags are sent in the transcript; bracketed directives and scripted pauses are handled separately.</p>
               </div>
               <button type="button" onClick={() => {
                 setScript(SAMPLE_SCRIPT);
@@ -392,8 +391,8 @@ export default function VoiceoverPage() {
               </div>
               <p className="mb-3 text-xs leading-5 text-slate-500">
                 Directions are parsed automatically from your script; tone is not inferred by AI yet.
-                A voice direction applies to following speech until the next voice direction.
-                Italics request a softer register. Other lines use the selected character’s permanent voice direction.
+                A [VOICE:] or [STYLE:] direction applies to following speech until the next style direction.
+                Tags such as &lt;gasp&gt;, &lt;sigh&gt;, and &lt;throat-clearing&gt; remain inline for Gemini. Italics request a softer register.
               </p>
               {parsed.error ? (
                 <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{parsed.error}</p>
