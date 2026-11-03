@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseVoiceoverScript } from '@/lib/studio/voiceover-script';
-import { GEMINI_PREBUILT_VOICES } from '@/lib/studio/gemini-voice';
+import { GEMINI_PREBUILT_VOICES } from '@/lib/studio/gemini-voice-constants';
 import {
   assembleVoiceoverWav,
   buildVoiceoverProductionPlan,
