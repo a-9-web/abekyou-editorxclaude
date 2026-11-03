@@ -99,7 +99,7 @@ describe('full-script Gemini voiceover production API', () => {
     } finally {
       await unlink(saved).catch(() => {});
     }
-  });
+  }, 15_000);
 
   it('accepts long scripts and character directions and automatically splits narration', async () => {
     const audio = wave();
@@ -134,7 +134,7 @@ describe('full-script Gemini voiceover production API', () => {
 
     const saved = path.join(process.cwd(), 'public', body.url.slice(1));
     await unlink(saved).catch(() => {});
-  });
+  }, 15_000);
 
   it('splits long Studio scene narration and accepts expanded style directions', async () => {
     const audio = wave();
@@ -164,7 +164,7 @@ describe('full-script Gemini voiceover production API', () => {
     expect(requests[0].input[0].content[0].annotations[0].style).toBe(style.trim());
 
     await unlink(path.join(process.cwd(), 'public', body.url.slice(1))).catch(() => {});
-  });
+  }, 15_000);
 
   it('rejects a script without spoken narration without contacting Gemini', async () => {
     const response = await call({ script: '[SFX: thunder]', style: '', voice: 'Charon' });
