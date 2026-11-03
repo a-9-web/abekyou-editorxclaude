@@ -319,7 +319,14 @@ export default function VoiceoverPage() {
             <textarea
               aria-label="Voiceover script"
               value={script}
-              onChange={event => setScript(event.target.value)}
+              maxLength={MAX_VOICEOVER_SCRIPT_LENGTH}
+              onChange={event => {
+                setScript(event.target.value);
+                setProductionUrl('');
+                setProductionDuration(null);
+                setProductionStatus('');
+                setProductionError('');
+              }}
               spellCheck
               className="studio-step-input min-h-[330px] w-full resize-y px-4 py-4 font-mono text-[13px] leading-7 text-slate-200"
               placeholder={'Write your narration here…\n\n[VOICE: quieter, more reflective]\n*This line is softer.*\n\n---\n\n[SFX: distant thunder]'}
