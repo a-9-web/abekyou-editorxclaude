@@ -29,9 +29,9 @@ export async function POST(request: NextRequest) {
   const style = typeof b.style === 'string' ? b.style.trim() : '';
   const voice = typeof b.voice === 'string' ? b.voice : 'Kore';
   const model = typeof b.model === 'string' ? b.model : 'gemini-3.8-flash-tts';
-  if (!text || text.length > 500 || style.length > 400 ||
+  if (!text || text.length > 500 ||
       !GEMINI_VOICE_MODELS.some(m => m === model) || !GEMINI_PREBUILT_VOICES.some(v => v === voice)) {
-    return NextResponse.json({ error: 'Short test requires 1–500 text characters, up to 400 style characters, and a supported voice/model.' }, { status: 400 });
+    return NextResponse.json({ error: 'Provide a short test sentence and a supported Gemini voice/model.' }, { status: 400 });
   }
   const id = createHash('sha256').update(JSON.stringify([text, style, voice, model])).digest('hex');
   const prior = samples.get(id);
