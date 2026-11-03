@@ -3,6 +3,7 @@ import { NextRequest } from 'next/server';
 import { readFile, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { POST } from '@/app/api/voiceover/production/route';
+import { POST as sceneProductionPOST } from '@/app/api/studio/voice-gemini-production/route';
 
 function wave(seconds = 0.1) {
   const samples = Math.floor(seconds * 24000);
@@ -32,6 +33,17 @@ async function call(input: unknown, url = 'http://localhost:3000/api/voiceover/p
     body: JSON.stringify(input),
     headers: { 'content-type': 'application/json' },
   }));
+}
+
+async function callScene(input: unknown) {
+  return sceneProductionPOST(new NextRequest(
+    'http://localhost:3000/api/studio/voice-gemini-production',
+    {
+      method: 'POST',
+      body: JSON.stringify(input),
+      headers: { 'content-type': 'application/json' },
+    },
+  ));
 }
 
 beforeEach(() => {
@@ -122,6 +134,36 @@ describe('full-script Gemini voiceover production API', () => {
 
     const saved = path.join(process.cwd(), 'public', body.url.slice(1));
     await unlink(saved).catch(() => {});
+  });
+
+  it('splits long Studio scene narration and accepts expanded style directions', async () => {
+    const audio = wave();
+    provider
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio.toString('base64') }] }],
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio.toString('base64') }] }],
+      }), { status: 200 }));
+
+    const text = ('A longer scene narration sentence. ').repeat(250);
+    const style = ('Keep the same established character identity and expressive delivery. ').repeat(10);
+    const response = await callScene({
+      text,
+      style,
+      voice: 'Sulafat',
+      model: 'gemini-3.8-flash-tts',
+    });
+
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(provider).toHaveBeenCalledTimes(2);
+    expect(body.durationSeconds).toBeCloseTo(0.2, 3);
+    const requests = provider.mock.calls.map(call => JSON.parse(call[1].body));
+    expect(requests.map(request => request.input[0].content[0].text).join(' ')).toBe(text.trim());
+    expect(requests[0].input[0].content[0].annotations[0].style).toBe(style.trim());
+
+    await unlink(path.join(process.cwd(), 'public', body.url.slice(1))).catch(() => {});
   });
 
   it('rejects a script without spoken narration without contacting Gemini', async () => {
