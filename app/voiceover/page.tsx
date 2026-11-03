@@ -428,12 +428,20 @@ export default function VoiceoverPage() {
                 </button>
               </div>
 
-              <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="saved-profile">Saved characters</label>
-              <select id="saved-profile" value={activeProfileId} onChange={event => selectProfile(event.target.value)}
-                disabled={!profilesLoaded || profileEditable}
-                className="studio-step-input mb-4 w-full px-3 py-3 text-sm">
-                {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
-              </select>
+              {profileMode === 'new' ? (
+                <p className="mb-4 rounded-lg border border-violet-400/20 bg-violet-400/[0.05] px-3 py-3 text-xs text-violet-200">
+                  New character draft · it will be added only when you save it.
+                </p>
+              ) : (
+                <>
+                  <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="saved-profile">Saved characters</label>
+                  <select id="saved-profile" value={activeProfileId} onChange={event => selectProfile(event.target.value)}
+                    disabled={!profilesLoaded || profileEditable}
+                    className="studio-step-input mb-4 w-full px-3 py-3 text-sm">
+                    {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
+                  </select>
+                </>
+              )}
 
               <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="character-name">Character name</label>
               <input id="character-name" value={profileName} maxLength={60} readOnly={!profileEditable} onChange={event => setProfileName(event.target.value)}
