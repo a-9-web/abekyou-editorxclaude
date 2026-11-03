@@ -200,8 +200,46 @@ export default function VoiceoverPage() {
     setError('');
   };
 
+  const generateVoiceover = async () => {
+    if (productionBusy || busy || !profilesLoaded) return;
+    if (parsed.error || !parsed.result) {
+      setProductionError(parsed.error || 'Could not parse this script.');
+      return;
+    }
+    if (!parsed.result.wordCount) {
+      setProductionError('Add some spoken narration before generating a voiceover.');
+      return;
+    }
+    setProductionBusy(true);
+    setProductionError('');
+    setProductionStatus('Generating Gemini voice sections and arranging pauses…');
+    setProductionUrl('');
+    setProductionDuration(null);
+    try {
+      const response = await fetch('/api/voiceover/production', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ script, style, voice, model }),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok || typeof payload.url !== 'string' ||
+          typeof payload.durationSeconds !== 'number') {
+        throw new Error(typeof payload.error === 'string'
+          ? payload.error : 'Gemini could not generate this voiceover.');
+      }
+      setProductionUrl(payload.url);
+      setProductionDuration(payload.durationSeconds);
+      setProductionStatus('Full voiceover generated successfully.');
+    } catch (err) {
+      setProductionError(err instanceof Error ? err.message : 'Voiceover generation failed.');
+      setProductionStatus('');
+    } finally {
+      setProductionBusy(false);
+    }
+  };
+
   const audition = async () => {
-    if (busy) return;
+    if (busy || productionBusy) return;
     if (!previewText.trim() || previewText.trim().length > 500) {
       setError('Preview text must contain 1–500 characters.');
       return;
