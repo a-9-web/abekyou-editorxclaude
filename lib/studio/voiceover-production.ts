@@ -1,5 +1,5 @@
 import type { ParsedVoiceoverScript, VoiceoverScriptSegment } from './voiceover-script';
-import { GEMINI_TTS_REQUEST_CHUNK_CHARS } from './gemini-voice';
+import { splitGeminiTtsText } from './gemini-voice';
 
 export type VoiceoverProductionStep =
   | { kind: 'speech'; text: string; style: string }
@@ -19,20 +19,6 @@ interface PcmWav {
   data: Buffer;
 }
 
-function splitSpeech(text: string, maxLength: number): string[] {
-  const chunks: string[] = [];
-  let remaining = text.trim();
-  while (remaining.length > maxLength) {
-    let cut = remaining.lastIndexOf(' ', maxLength);
-    if (cut < 1) cut = maxLength;
-    const chunk = remaining.slice(0, cut).trim();
-    if (!chunk) throw new Error('Could not split a narration section into valid Gemini requests.');
-    chunks.push(chunk);
-    remaining = remaining.slice(cut).trim();
-  }
-  if (remaining) chunks.push(remaining);
-  return chunks;
-}
 
 function styleFor(baseStyle: string, direction: string, soft: boolean): string {
   const parts = [
@@ -73,7 +59,7 @@ export function buildVoiceoverProductionPlan(
 
   const addSpeech = (segment: Extract<VoiceoverScriptSegment, { kind: 'speech' }>) => {
     const style = styleFor(baseStyle, activeDirection, segment.delivery === 'soft');
-    for (const chunk of splitSpeech(segment.text, GEMINI_TTS_REQUEST_CHUNK_CHARS)) {
+    for (const chunk of splitGeminiTtsText(segment.text)) {
       if (pendingText && pendingStyle === style &&
           pendingText.length + 1 + chunk.length <= MAX_PRODUCTION_VOICE_TEXT) {
         pendingText += ' ' + chunk;
