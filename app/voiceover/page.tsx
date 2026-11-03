@@ -3,13 +3,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
-  MAX_VOICEOVER_SCRIPT_LENGTH,
   parseVoiceoverScript,
   type VoiceoverScriptSegment,
 } from '@/lib/studio/voiceover-script';
+import {
+  GEMINI_PREBUILT_VOICES,
+  type GeminiPrebuiltVoice,
+} from '@/lib/studio/gemini-voice';
 
 type GeminiModel = 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts';
-type GeminiVoice = 'Kore' | 'Puck' | 'Charon' | 'Zephyr' | 'Fenrir';
+type GeminiVoice = GeminiPrebuiltVoice;
 
 interface VoiceProfile {
   id: string;
@@ -42,7 +45,19 @@ And silence started feeling unfamiliar.
 
 [SFX: distant room tone]`;
 
-const VOICES: GeminiVoice[] = ['Kore', 'Puck', 'Charon', 'Zephyr', 'Fenrir'];
+const VOICES = GEMINI_PREBUILT_VOICES;
+const VOICE_DESCRIPTIONS: Record<GeminiVoice, string> = {
+  Zephyr: 'Bright', Puck: 'Upbeat', Charon: 'Informative', Kore: 'Firm',
+  Fenrir: 'Excitable', Leda: 'Youthful', Orus: 'Firm', Aoede: 'Breezy',
+  Callirrhoe: 'Easy-going', Autonoe: 'Bright', Enceladus: 'Breathy',
+  Iapetus: 'Clear', Umbriel: 'Easy-going', Algieba: 'Smooth',
+  Despina: 'Smooth', Erinome: 'Clear', Algenib: 'Gravelly',
+  Rasalgethi: 'Informative', Laomedeia: 'Upbeat', Achernar: 'Soft',
+  Alnilam: 'Firm', Schedar: 'Even', Gacrux: 'Mature',
+  Pulcherrima: 'Forward', Achird: 'Friendly', Zubenelgenubi: 'Casual',
+  Vindemiatrix: 'Gentle', Sadachbia: 'Lively', Sadaltager: 'Knowledgeable',
+  Sulafat: 'Warm',
+};
 
 function readProfiles(): VoiceProfile[] {
   try {
@@ -131,10 +146,6 @@ export default function VoiceoverPage() {
     const cleanName = profileName.trim();
     if (!cleanName || cleanName.length > 60) {
       setError('Give this character a name between 1 and 60 characters.');
-      return;
-    }
-    if (style.trim().length > 400) {
-      setError('Voice direction must be 400 characters or fewer.');
       return;
     }
     if (profileMode === 'new' && profiles.length >= 30) {
@@ -256,10 +267,6 @@ export default function VoiceoverPage() {
       setError('Preview text must contain 1–500 characters.');
       return;
     }
-    if (style.trim().length > 400) {
-      setError('Voice direction must be 400 characters or fewer.');
-      return;
-    }
     setBusy(true);
     setError('');
     setStatus('Generating a Gemini voice sample…');
@@ -337,7 +344,6 @@ export default function VoiceoverPage() {
             <textarea
               aria-label="Voiceover script"
               value={script}
-              maxLength={MAX_VOICEOVER_SCRIPT_LENGTH}
               onChange={event => {
                 setScript(event.target.value);
                 setProductionUrl('');
@@ -350,7 +356,7 @@ export default function VoiceoverPage() {
               placeholder={'Write your narration here…\n\n[VOICE: quieter, more reflective]\n*This line is softer.*\n\n---\n\n[SFX: distant thunder]'}
             />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-              <span>{script.length.toLocaleString()} / {MAX_VOICEOVER_SCRIPT_LENGTH.toLocaleString()} characters</span>
+              <span>{script.length.toLocaleString()} characters</span>
               <span>{speechWords} spoken words · {segmentCount} timeline events</span>
             </div>
             <div className="mt-4 rounded-xl border border-violet-400/20 bg-violet-400/[0.045] p-4">
@@ -460,16 +466,16 @@ export default function VoiceoverPage() {
                   <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="gemini-voice">Base voice</label>
                   <select id="gemini-voice" value={voice} onChange={event => setVoice(event.target.value as GeminiVoice)} disabled={!profileEditable}
                     className="studio-step-input w-full px-2 py-3 text-xs disabled:opacity-75">
-                    {VOICES.map(item => <option key={item} value={item}>{item}</option>)}
+                    {VOICES.map(item => <option key={item} value={item}>{item} · {VOICE_DESCRIPTIONS[item]}</option>)}
                   </select>
                 </div>
               </div>
 
-              <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="voice-style">Permanent voice direction <span className="text-slate-600">· max 400 characters</span></label>
-              <textarea id="voice-style" value={style} maxLength={400} readOnly={!profileEditable} onChange={event => setStyle(event.target.value)}
+              <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="voice-style">Permanent voice direction</label>
+              <textarea id="voice-style" value={style} readOnly={!profileEditable} onChange={event => setStyle(event.target.value)}
                 className="studio-step-input min-h-[130px] w-full resize-y px-3 py-3 text-xs leading-6"
                 placeholder="Describe the character's stable vocal identity and default delivery…" />
-              <div className="mt-1 text-right text-[10px] text-slate-600">{style.length}/400</div>
+              <div className="mt-1 text-right text-[10px] text-slate-600">{style.length.toLocaleString()} characters</div>
 
               {profileMode === 'view' ? (
                 <button type="button" onClick={startEditingProfile} disabled={!profilesLoaded || !activeProfileId}
