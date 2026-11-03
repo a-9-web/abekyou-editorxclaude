@@ -2,8 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
-import { GEMINI_VOICE_MODELS, GEMINI_PREBUILT_VOICES, speechRequest, extractGeminiWav, type GeminiVoiceModel } from '@/lib/studio/gemini-voice';
-import { splitGeminiTtsText } from '@/lib/studio/gemini-voice';
+import {
+  GEMINI_VOICE_MODELS,
+  GEMINI_PREBUILT_VOICES,
+  splitGeminiTtsText,
+  speechRequest,
+  extractGeminiWav,
+  type GeminiVoiceModel,
+} from '@/lib/studio/gemini-voice';
 import { assembleVoiceoverWav, type VoiceoverAudioPart } from '@/lib/studio/voiceover-production';
 import { runGeminiKeyPool } from '@/lib/studio/gemini-key-vault';
 
@@ -37,19 +43,21 @@ export async function POST(request: NextRequest) {
     const audioParts: VoiceoverAudioPart[] = [];
 
     for (const chunk of splitGeminiTtsText(text)) {
-    const pooled=await runGeminiKeyPool(async apiKey=>{
-      const timeout = new AbortController();
-      const timer = setTimeout(() => timeout.abort(), 180000);
-      try {
-        return await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          body: JSON.stringify(speechRequest(model as GeminiVoiceModel, chunk, style, voice as string)),
-          signal: timeout.signal,
-        });
-      }finally{clearTimeout(timer);}
-    });
-    if(!pooled.response){
+      const pooled = await runGeminiKeyPool(async apiKey => {
+        const timeout = new AbortController();
+        const timer = setTimeout(() => timeout.abort(), 180000);
+        try {
+          return await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify(speechRequest(model as GeminiVoiceModel, chunk, style, voice as string)),
+            signal: timeout.signal,
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      });
+      if (!pooled.response) {
       const seconds=Math.ceil(pooled.retryAfterMs/1000);
       return NextResponse.json({
         error:pooled.configured===0?'Add a Gemini key in the Studio vault or configure GEMINI_API_KEY.':
@@ -59,18 +67,18 @@ export async function POST(request: NextRequest) {
       },{status:pooled.configured===0?503:429,
         headers:pooled.configured===0?undefined:{'Retry-After':String(seconds)}});
     }
-    const response=pooled.response;
-    if (!response.ok) {
-      const error = response.status === 429 ? 'Gemini TTS quota/rate limit exceeded.' :
-        [401,403].includes(response.status) ? 'Gemini model permission denied for this API key.' :
-        response.status === 404 ? 'Gemini TTS model unavailable to this project.' :
-        'Gemini TTS provider request failed (HTTP ' + response.status + ').';
-      return NextResponse.json({ error, code: 'PROVIDER_FAILED' }, { status: 502 });
-    }
-    const body: unknown = await response.json();
-    const wav = extractGeminiWav(body);
-    if (!wav) return NextResponse.json({ error: 'Gemini did not return valid WAV audio.', code: 'INVALID_AUDIO' }, { status: 502 });
-    audioParts.push({ kind: 'audio', wav });
+      const response = pooled.response;
+      if (!response.ok) {
+        const error = response.status === 429 ? 'Gemini TTS quota/rate limit exceeded.' :
+          [401, 403].includes(response.status) ? 'Gemini model permission denied for this API key.' :
+          response.status === 404 ? 'Gemini TTS model unavailable to this project.' :
+          'Gemini TTS provider request failed (HTTP ' + response.status + ').';
+        return NextResponse.json({ error, code: 'PROVIDER_FAILED' }, { status: 502 });
+      }
+      const body: unknown = await response.json();
+      const wav = extractGeminiWav(body);
+      if (!wav) return NextResponse.json({ error: 'Gemini did not return valid WAV audio.', code: 'INVALID_AUDIO' }, { status: 502 });
+      audioParts.push({ kind: 'audio', wav });
     }
 
     const assembled = assembleVoiceoverWav(audioParts);
