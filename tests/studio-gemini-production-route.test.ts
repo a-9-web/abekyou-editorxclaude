@@ -58,8 +58,8 @@ describe('Gemini 3.8 Flash TTS full-scene production API',()=>{
     try {expect(await readFile(stored)).toEqual(audio);}
     finally {await unlink(stored);}
   });
-  it('rejects invalid request without consuming API quota',async()=>{
-    const bad=await call({...query,text:'x'.repeat(3001)});
+  it('rejects an unsupported voice without consuming API quota',async()=>{
+    const bad=await call({...query,voice:'NotAGeminiVoice'});
     expect(bad.status).toBe(400);
     expect(provider).not.toHaveBeenCalled();
   });
