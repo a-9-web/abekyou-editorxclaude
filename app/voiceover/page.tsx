@@ -150,13 +150,19 @@ export default function VoiceoverPage() {
     [parsed.result, profiles],
   );
   const multiSpeakerUnsupported = speakerNames.length > 1;
+  const selectedProfileName = profiles.find(profile => profile.id === activeProfileId)?.name || '';
+  const singleSpeakerSelectionMismatch = speakerNames.length === 1 &&
+    selectedProfileName.trim().toLowerCase() !== speakerNames[0].trim().toLowerCase();
   const characterValidationMessage = missingSpeakerNames.length
     ? 'Missing saved character voice: ' + missingSpeakerNames.join(', ') +
       '. Add a saved character with the exact name, or correct the [VOICE: ...] tag.'
     : multiSpeakerUnsupported
       ? 'This script uses ' + speakerNames.length + ' characters (' + speakerNames.join(', ') +
         '). Multi-character audio is not enabled in this build yet, so Abekyo has stopped before sending a request.'
-      : '';
+      : singleSpeakerSelectionMismatch
+        ? 'Select the saved character "' + speakerNames[0] +
+          '" in the Character voice panel before generating.'
+        : '';
 
   const loadProfileIntoEditor = (profile: VoiceProfile) => {
     setActiveProfileId(profile.id);
@@ -309,7 +315,7 @@ export default function VoiceoverPage() {
       const response = await fetch('/api/voiceover/production', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({\n          script, style, voice, model,\n          savedProfileNames: profiles.map(profile => profile.name),\n          selectedProfileName: profiles.find(profile => profile.id === activeProfileId)?.name || '',\n        }),
+        body: JSON.stringify({\n          script, style, voice, model,\n          savedProfileNames: profiles.map(profile => profile.name),\n          selectedProfileName: selectedProfileName,\n        }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || typeof payload.url !== 'string' ||
@@ -442,7 +448,7 @@ export default function VoiceoverPage() {
               </div>
               {requestPreflight && (
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/10 px-3 py-2">
-                  <span className="text-xs font-medium text-slate-200">1 Gemini TTS request expected</span>
+                  <span className="text-xs font-medium text-slate-200">{multiSpeakerUnsupported ? 'Multiple character voices detected' : '1 Gemini TTS request expected'}</span>
                   <span className="text-[11px] text-slate-400">
                     ~{requestPreflight.estimatedTokens.toLocaleString()} estimated input tokens / 7,000 Abekyo safety budget
                   </span>
