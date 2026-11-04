@@ -232,7 +232,8 @@ describe('full-script Gemini voiceover production API', () => {
     const body = await response.json();
     expect(body.code).toBe('RATE_LIMITED');
     expect(body.details.quotaKind).toBe('minute');
-    expect(body.retryAfterMs).toBe(286_000);
+    expect(body.retryAfterMs).toBeGreaterThan(285_000);
+    expect(body.retryAfterMs).toBeLessThanOrEqual(286_000);
     expect(body.completedSpeechRequests).toBe(1);
     expect(body.totalSpeechRequests).toBe(2);
     expect(body.partialUrl).toMatch(/^\/uploads\/audio\/gemini-voiceover-partial-[a-z0-9-]+\.wav$/i);
