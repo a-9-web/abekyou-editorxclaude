@@ -139,6 +139,25 @@ export default function VoiceoverPage() {
     parsed.result ? preflightGeminiVoiceover(parsed.result, style) : null,
   [parsed.result, style]);
 
+  const speakerNames = useMemo(
+    () => parsed.result ? getVoiceoverSpeakerNames(parsed.result) : [],
+    [parsed.result],
+  );
+  const missingSpeakerNames = useMemo(
+    () => parsed.result
+      ? findMissingVoiceProfiles(parsed.result, profiles.map(profile => profile.name))
+      : [],
+    [parsed.result, profiles],
+  );
+  const multiSpeakerUnsupported = speakerNames.length > 1;
+  const characterValidationMessage = missingSpeakerNames.length
+    ? 'Missing saved character voice: ' + missingSpeakerNames.join(', ') +
+      '. Add a saved character with the exact name, or correct the [VOICE: ...] tag.'
+    : multiSpeakerUnsupported
+      ? 'This script uses ' + speakerNames.length + ' characters (' + speakerNames.join(', ') +
+        '). Multi-character audio is not enabled in this build yet, so Abekyo has stopped before sending a request.'
+      : '';
+
   const loadProfileIntoEditor = (profile: VoiceProfile) => {
     setActiveProfileId(profile.id);
     setProfileName(profile.name);
@@ -272,20 +291,25 @@ export default function VoiceoverPage() {
       setProductionError('Add some spoken narration before generating a voiceover.');
       return;
     }
+    if (characterValidationMessage) {
+      setProductionError(characterValidationMessage);
+      setProductionStatus('');
+      return;
+    }
     if (!requestPreflight?.withinSafeLimit) {
       setProductionError(requestPreflight?.reason || 'This script exceeds the safe one-request input budget.');
       return;
     }
     setProductionBusy(true);
     setProductionError('');
-    setProductionStatus('Sending your complete script in one Gemini TTS request…');
+    setProductionStatus('Checking character profiles and preparing the narration request…');
     setProductionUrl('');
     setProductionDuration(null);
     try {
       const response = await fetch('/api/voiceover/production', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ script, style, voice, model }),
+        body: JSON.stringify({\n          script, style, voice, model,\n          savedProfileNames: profiles.map(profile => profile.name),\n          selectedProfileName: profiles.find(profile => profile.id === activeProfileId)?.name || '',\n        }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || typeof payload.url !== 'string' ||
@@ -411,7 +435,7 @@ export default function VoiceoverPage() {
                   <p className="mt-1 text-xs leading-5 text-slate-400">One complete narration request. Style changes and pauses stay inside the same request.</p>
                 </div>
                 <button type="button" onClick={() => void generateVoiceover()}
-                  disabled={productionBusy || busy || !profilesLoaded || !speechWords || !!parsed.error || !preflightReady}
+                  disabled={productionBusy || busy || !profilesLoaded || !speechWords || !!parsed.error || !preflightReady || !!characterValidationMessage}
                   className="liquid-btn-primary px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
                   {productionBusy ? 'Generating voiceover…' : 'Generate one-run voiceover'}
                 </button>
@@ -423,6 +447,11 @@ export default function VoiceoverPage() {
                     ~{requestPreflight.estimatedTokens.toLocaleString()} estimated input tokens / 7,000 Abekyo safety budget
                   </span>
                 </div>
+              )}
+              {characterValidationMessage && (
+                <p role="alert" className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] p-3 text-xs leading-5 text-amber-200">
+                  {characterValidationMessage}
+                </p>
               )}
               {!preflightReady && requestPreflight?.reason && (
                 <p role="alert" className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] p-3 text-xs text-amber-200">
