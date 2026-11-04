@@ -90,12 +90,13 @@ export function GeminiKeyVaultPanel({ onError }: { onError: (message: string) =>
     };
     refresh();
     const poll = window.setInterval(refresh, 5_000);
+    const initialTick = window.setTimeout(() => { if (mounted) setNow(Date.now()); }, 0);
     const ticker = window.setInterval(() => setNow(Date.now()), 1_000);
-    setNow(Date.now());
     return () => {
       mounted = false;
       window.clearInterval(poll);
       window.clearInterval(ticker);
+      window.clearTimeout(initialTick);
     };
   }, [load, onError]);
 

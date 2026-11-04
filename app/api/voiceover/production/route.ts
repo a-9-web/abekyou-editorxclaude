@@ -105,9 +105,11 @@ export async function POST(request: NextRequest) {
   const failure = async (status: number, error: string, code: string, details?: Record<string, unknown>) => {
     await saveCheckpoint().catch(() => {});
     const hasPartial = partialDurationSeconds > 0;
+    const retryAfterMs = typeof details?.retryAfterMs === 'number' ? details.retryAfterMs : undefined;
     return NextResponse.json({
       error,
       code,
+      ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
       ...(details ? { details } : {}),
       ...(hasPartial ? {
         partialUrl,
