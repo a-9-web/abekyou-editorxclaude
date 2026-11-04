@@ -47,8 +47,10 @@ export type PublicGeminiKey = Omit<StoredGeminiKey, 'key'> & {
   source?: 'vault' | 'environment';
 };
 
-export const GEMINI_KEY_INTERVAL_MS = 4_500;
-export const DEFAULT_GEMINI_PROJECT_INTERVAL_MS = 20_000;
+// Keep each separately configured Google account below the observed 3 RPM free-tier ceiling.
+// 20.5 seconds leaves a small safety margin beneath one request per 20 seconds.
+export const GEMINI_KEY_INTERVAL_MS = 20_500;
+export const DEFAULT_GEMINI_PROJECT_INTERVAL_MS = 20_500;
 const MAX_KEYS = 30;
 const ENV_KEY_ID = 'env-key';
 
@@ -254,7 +256,7 @@ export async function deleteGeminiKey(id: string): Promise<boolean> {
 }
 export async function updateGeminiKey(
   id: string,
-  action: 'activate' | 'disable' | 'set-project',
+  action: 'activate' | 'disable' | 'set-project' | 'rename',
   projectId?: string,
 ): Promise<PublicGeminiKey | null> {
   if (id === ENV_KEY_ID) return null;
@@ -263,7 +265,11 @@ export async function updateGeminiKey(
     const found = keys.find(item => item.id === id);
     if (!found) return null;
     if (inflight.has(id)) throw new Error('Cannot modify a key during synthesis.');
-    if (action === 'set-project') {
+    if (action === 'rename') {
+      const clean = projectId?.trim() ?? '';
+      if (!clean || clean.length > 80 || /[\r\n]/.test(clean)) throw new Error('Account name must be 1–80 characters on one line.');
+      found.label = clean;
+    } else if (action === 'set-project') {
       const clean = projectId?.trim() ?? '';
       if (clean.length > 120 || /[\r\n]/.test(clean)) throw new Error('Google project ID must be at most 120 characters.');
       if (clean) found.projectId = clean;

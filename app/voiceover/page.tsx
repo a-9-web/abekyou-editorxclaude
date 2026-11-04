@@ -11,6 +11,7 @@ import {
   type GeminiPrebuiltVoice,
   type GeminiVoiceModel,
 } from '@/lib/studio/gemini-voice-constants';
+import { preflightGeminiVoiceover } from '@/lib/studio/voiceover-single-request';
 
 type GeminiModel = GeminiVoiceModel;
 type GeminiVoice = GeminiPrebuiltVoice;
@@ -132,6 +133,10 @@ export default function VoiceoverPage() {
     }
   }, [script]);
 
+  const requestPreflight = useMemo(() =>
+    parsed.result ? preflightGeminiVoiceover(parsed.result, style) : null,
+  [parsed.result, style]);
+
   const loadProfileIntoEditor = (profile: VoiceProfile) => {
     setActiveProfileId(profile.id);
     setProfileName(profile.name);
@@ -236,12 +241,15 @@ export default function VoiceoverPage() {
       setProductionError('Add some spoken narration before generating a voiceover.');
       return;
     }
+    if (!requestPreflight?.withinSafeLimit) {
+      setProductionError(requestPreflight?.reason || 'This script exceeds the safe one-request input budget.');
+      return;
+    }
     setProductionBusy(true);
     setProductionError('');
-    setProductionStatus('Generating Gemini voice sections and arranging pauses…');
+    setProductionStatus('Sending your complete script in one Gemini TTS request…');
     setProductionUrl('');
     setProductionDuration(null);
-    let partialAvailable = false;
     try {
       const response = await fetch('/api/voiceover/production', {
         method: 'POST',
@@ -251,25 +259,17 @@ export default function VoiceoverPage() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || typeof payload.url !== 'string' ||
           typeof payload.durationSeconds !== 'number') {
-        if (typeof payload.partialUrl === 'string' &&
-            typeof payload.partialDurationSeconds === 'number') {
-          partialAvailable = true;
-          setProductionUrl(payload.partialUrl);
-          setProductionDuration(payload.partialDurationSeconds);
-          const completed = Number.isFinite(payload.completedSpeechRequests) ? payload.completedSpeechRequests : 0;
-          const total = Number.isFinite(payload.totalSpeechRequests) ? payload.totalSpeechRequests : 0;
-          setProductionStatus('Partial voiceover preserved · ' + completed + '/' + total +
-            ' speech sections saved. You can listen to or download the completed portion.');
-        }
         throw new Error(typeof payload.error === 'string'
           ? payload.error : 'Gemini could not generate this voiceover.');
       }
       setProductionUrl(payload.url);
       setProductionDuration(payload.durationSeconds);
-      setProductionStatus('Full voiceover generated successfully.');
+      setProductionStatus(Number(payload.providerAttempts) > 1
+        ? 'Full script generated successfully after ' + payload.providerAttempts + ' account attempts. One complete narration WAV was saved.'
+        : 'Full script generated successfully in one Gemini TTS request.');
     } catch (err) {
       setProductionError(err instanceof Error ? err.message : 'Voiceover generation failed.');
-      if (!partialAvailable) setProductionStatus('');
+      setProductionStatus('');
     } finally {
       setProductionBusy(false);
     }
@@ -307,6 +307,7 @@ export default function VoiceoverPage() {
 
   const speechWords = parsed.result?.wordCount ?? 0;
   const segmentCount = parsed.result?.segments.length ?? 0;
+  const preflightReady = Boolean(requestPreflight?.withinSafeLimit);
   const profileEditable = profileMode !== 'view';
   const durationLabel = productionDuration === null ? '' :
     Math.floor(productionDuration / 60) + ':' + String(Math.floor(productionDuration % 60)).padStart(2, '0');
@@ -341,7 +342,7 @@ export default function VoiceoverPage() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-white">01 · Script</h2>
-                <p className="mt-1 text-xs text-slate-500">Narration and Gemini inline vocal tags are sent in the transcript; bracketed directives and scripted pauses are handled separately.</p>
+                <p className="mt-1 text-xs text-slate-500">The complete narration is sent once. Style changes become speech metadata turns; pauses become inline Gemini pause tags.</p>
               </div>
               <button type="button" onClick={() => {
                 setScript(SAMPLE_SCRIPT);
@@ -376,19 +377,32 @@ export default function VoiceoverPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold text-white">Generate the full script</p>
-                  <p className="mt-1 text-xs leading-5 text-slate-400">Gemini narrates the spoken sections and preserves scripted pauses.</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-400">One complete narration request. Style changes and pauses stay inside the same request.</p>
                 </div>
                 <button type="button" onClick={() => void generateVoiceover()}
-                  disabled={productionBusy || busy || !profilesLoaded || !speechWords || !!parsed.error}
+                  disabled={productionBusy || busy || !profilesLoaded || !speechWords || !!parsed.error || !preflightReady}
                   className="liquid-btn-primary px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
-                  {productionBusy ? 'Generating voiceover…' : 'Generate script voiceover'}
+                  {productionBusy ? 'Generating voiceover…' : 'Generate one-run voiceover'}
                 </button>
               </div>
+              {requestPreflight && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/10 px-3 py-2">
+                  <span className="text-xs font-medium text-slate-200">1 Gemini TTS request expected</span>
+                  <span className="text-[11px] text-slate-400">
+                    ~{requestPreflight.estimatedTokens.toLocaleString()} estimated input tokens / 7,000 Abekyo safety budget
+                  </span>
+                </div>
+              )}
+              {!preflightReady && requestPreflight?.reason && (
+                <p role="alert" className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] p-3 text-xs text-amber-200">
+                  {requestPreflight.reason} Abekyo will not split it silently or spend multiple requests.
+                </p>
+              )}
               {productionStatus && <p role="status" className="mt-3 text-xs text-slate-300">{productionStatus}</p>}
               {productionError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/[0.06] p-3 text-xs text-rose-200">{productionError}</p>}
               {productionUrl && <div className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-emerald-200">{productionStatus.startsWith('Partial voiceover') ? 'Partial voiceover saved' : 'Voiceover ready'} · {durationLabel}</p>
+                  <p className="text-xs font-semibold text-emerald-200">Voiceover ready · {durationLabel}</p>
                   <a href={productionUrl} download="abekyo-voiceover.wav" className="text-xs font-semibold text-emerald-200 underline underline-offset-4">Download WAV</a>
                 </div>
                 <audio controls preload="none" src={productionUrl} className="w-full" />
@@ -403,7 +417,7 @@ export default function VoiceoverPage() {
               <p className="mb-3 text-xs leading-5 text-slate-500">
                 Directions are parsed automatically from your script; tone is not inferred by AI yet.
                 A [VOICE:] or [STYLE:] direction applies to following speech until the next style direction.
-                Tags such as &lt;gasp&gt;, &lt;sigh&gt;, and &lt;throat-clearing&gt; remain inline for Gemini. Italics request a softer register.
+                Tags such as &lt;gasp&gt;, &lt;sigh&gt;, and &lt;throat-clearing&gt; remain inline for Gemini. Script pauses become &lt;short pause&gt; or &lt;long pause&gt;. Italics request a softer register.
               </p>
               {parsed.error ? (
                 <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/[0.06] p-3 text-sm text-rose-200">{parsed.error}</p>
@@ -418,7 +432,7 @@ export default function VoiceoverPage() {
                       </div>
                       <p className="whitespace-pre-wrap break-words text-sm leading-6 text-slate-200">
                         {segment.kind === 'speech' ? segment.text :
-                          segment.kind === 'pause' ? (segment.pauseType === 'silence' ? 'Complete silence' : 'Breath / hesitation') + ' · ' + (segment.durationMs / 1000).toFixed(1) + 's' :
+                          segment.kind === 'pause' ? (segment.pauseType === 'silence' && segment.durationMs > 800 ? 'Gemini long-pause cue' : 'Gemini short-pause cue') + ' · requested ' + (segment.durationMs / 1000).toFixed(1) + 's (model-controlled)' :
                           segment.value || 'Empty direction'}
                       </p>
                       {segment.kind === 'speech' && <p className="mt-2 text-[11px] leading-5 text-violet-200/80">
@@ -522,6 +536,9 @@ export default function VoiceoverPage() {
                 className="liquid-btn-primary mt-3 w-full px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
                 {busy ? 'Generating sample…' : 'Generate voice sample'}
               </button>
+              <p className="mt-2 text-[11px] leading-relaxed text-slate-500">
+                A new audition uses one Gemini TTS request. Repeating the exact same text, style, voice and model reuses its cached sample for up to one hour while Abekyo remains running.
+              </p>
               {sampleUrl && <div className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] p-3">
                 <p className="mb-2 text-xs font-semibold text-emerald-200">Sample ready</p>
                 <audio controls preload="none" src={sampleUrl} className="w-full" />
@@ -533,7 +550,7 @@ export default function VoiceoverPage() {
         </div>
 
         <div className="mt-6 rounded-xl border border-amber-400/15 bg-amber-400/[0.04] p-4 text-xs leading-6 text-slate-400">
-          <strong className="text-amber-200">Production notes:</strong> Full-script Gemini narration assembles generated speech sections with your scripted pauses.
+          <strong className="text-amber-200">Production notes:</strong> Full-script narration is sent as one Gemini Interactions request. Voice directions become turn-level style metadata; pauses become inline vocal tags. The returned WAV is saved only after the complete response is received.
           SFX and music remain non-spoken notes and are not mixed into the audio yet. Gemini does not return word-level acoustic alignment, so precise word-by-word subtitle timing is not available in this workspace yet.
         </div>
       </div>

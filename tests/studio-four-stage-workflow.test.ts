@@ -68,6 +68,17 @@ describe('Four-stage AI Studio',()=>{
     expect(studio).toContain('await saveQueueRef.current.save(nextState)');
     expect(studio).toContain('Resume Missing Audio');
   });
+  it('keeps the Gemini account vault read-only and collapsed until Manage accounts is clicked',()=>{
+    const panel=readFileSync(path.join(process.cwd(),'components/studio/GeminiKeyVaultPanel.tsx'),'utf8');
+    expect(panel).toContain('const [expanded, setExpanded] = useState(false)');
+    expect(panel).toContain('Manage accounts');
+    expect(panel).toContain('{expanded && (');
+    expect(panel).toContain('type="password"');
+    expect(panel).toContain('{item.maskedKey}');
+    expect(panel).toContain('each distinct saved API key is paced separately');
+    expect(panel).not.toContain('Google project ID');
+    expect(panel).not.toContain('set-project');
+  });
   it('renders just the four stage panels with integrated command deck',()=>{
     const page=readFileSync(path.join(process.cwd(),'app/studio/page.tsx'),'utf8');
     expect(page).not.toContain('activeTab === 5');

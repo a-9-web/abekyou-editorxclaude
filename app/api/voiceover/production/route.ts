@@ -1,27 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
   GEMINI_VOICE_MODELS,
   GEMINI_PREBUILT_VOICES,
-  speechRequest,
-  extractGeminiWav,
+  speechRequestFromParts,
+  extractGeminiWavs,
   type GeminiVoiceModel,
 } from '@/lib/studio/gemini-voice';
 import { parseVoiceoverScript } from '@/lib/studio/voiceover-script';
-import {
-  buildVoiceoverProductionPlan,
-  assembleVoiceoverWav,
-  type VoiceoverAudioPart,
-  type VoiceoverProductionStep,
-} from '@/lib/studio/voiceover-production';
+import { preflightGeminiVoiceover } from '@/lib/studio/voiceover-single-request';
+import { assembleVoiceoverWav } from '@/lib/studio/voiceover-production';
 import { runGeminiKeyPool, type GeminiPoolResult } from '@/lib/studio/gemini-key-vault';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function quotaError(pooled: GeminiPoolResult, model: string): { error: string; code: string; details?: Record<string, unknown> } {
+function quotaError(pooled: GeminiPoolResult, model: string) {
   const diagnostic = pooled.diagnostic;
   const seconds = Math.max(1, Math.ceil(pooled.retryAfterMs / 1000));
   const duration = seconds >= 86_400
@@ -29,13 +25,14 @@ function quotaError(pooled: GeminiPoolResult, model: string): { error: string; c
     : seconds >= 3_600 ? Math.floor(seconds / 3_600) + 'h ' + Math.floor((seconds % 3_600) / 60) + 'm'
       : Math.floor(seconds / 60) + 'm ' + seconds % 60 + 's';
   const reason = diagnostic?.quotaKind === 'daily'
-    ? 'The daily project quota for this model has been exhausted.'
+    ? 'The daily quota for this Gemini project and model has been exhausted.'
     : diagnostic?.quotaKind === 'minute'
-      ? 'The per-minute project quota for this model has been reached.'
-      : 'No configured key is currently available for this model.';
+      ? 'The per-minute quota for this Gemini project and model has been reached.'
+      : 'No configured Gemini account is currently available for this model.';
   return {
-    error: reason + ' Abekyo will retry when the project cooldown ends (' + duration + ').',
+    error: reason + ' Abekyo has checked the available accounts. Retry after ' + duration + '.',
     code: diagnostic?.quotaKind === 'daily' ? 'DAILY_QUOTA_EXHAUSTED' : 'RATE_LIMITED',
+    retryAfterMs: pooled.retryAfterMs,
     ...(diagnostic ? { details: {
       model,
       statusCode: diagnostic.statusCode,
@@ -43,10 +40,9 @@ function quotaError(pooled: GeminiPoolResult, model: string): { error: string; c
       quotaKind: diagnostic.quotaKind,
       quotaId: diagnostic.quotaId,
       quotaMetric: diagnostic.quotaMetric,
-      retryAfterMs: pooled.retryAfterMs,
       cooldownUntil: diagnostic.cooldownUntil,
       providerMessage: diagnostic.message,
-    } } : { details: { model, retryAfterMs: pooled.retryAfterMs } }),
+    } } : {}),
   };
 }
 
@@ -73,150 +69,143 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Provide spoken narration and a supported Gemini voice/model.' }, { status: 400 });
   }
 
-  let plan: VoiceoverProductionStep[];
+  let parsed;
+  let preflight;
   try {
-    plan = buildVoiceoverProductionPlan(parseVoiceoverScript(script), style);
+    parsed = parseVoiceoverScript(script);
+    preflight = preflightGeminiVoiceover(parsed, style);
   } catch (error) {
     return NextResponse.json({
       error: error instanceof Error ? error.message : 'Could not prepare the voiceover script.',
     }, { status: 400 });
   }
-  const speechSteps = plan.filter(step => step.kind === 'speech');
-  if (!speechSteps.length) {
+  if (!parsed.wordCount || !preflight.parts.length) {
     return NextResponse.json({ error: 'Add some spoken narration before generating a voiceover.' }, { status: 400 });
   }
+  if (!preflight.withinSafeLimit) {
+    return NextResponse.json({
+      error: preflight.reason || 'This script exceeds the safe one-request input budget.',
+      code: 'SINGLE_REQUEST_LIMIT_EXCEEDED',
+      details: {
+        wordCount: parsed.wordCount,
+        estimatedInputTokens: preflight.estimatedTokens,
+        safeEstimatedTokenLimit: 7_000,
+        limitType: 'Abekyo conservative estimate; not a published Gemini TTS limit',
+        requestCount: 1,
+        promptCharacters: preflight.promptCharacters,
+      },
+    }, { status: 413 });
+  }
 
-  const audioParts: VoiceoverAudioPart[] = [];
+  const modelId = model as GeminiVoiceModel;
+  const requestBody = speechRequestFromParts(modelId, preflight.parts, voice as string);
   const requestId = randomUUID();
   const directory = path.join(process.cwd(), 'public', 'uploads', 'audio');
-  const partialFilename = 'gemini-voiceover-partial-' + requestId + '.wav';
-  const partialPath = path.join(directory, partialFilename);
-  const partialUrl = '/uploads/audio/' + partialFilename;
-  let partialDurationSeconds = 0;
-  let completedSpeechRequests = 0;
-
-  const saveCheckpoint = async () => {
-    if (!audioParts.some(part => part.kind === 'audio')) return;
-    const assembled = assembleVoiceoverWav(audioParts);
-    await mkdir(directory, { recursive: true });
-    await writeFile(partialPath, assembled.wav);
-    partialDurationSeconds = assembled.durationSeconds;
-  };
-  const failure = async (status: number, error: string, code: string, details?: Record<string, unknown>) => {
-    await saveCheckpoint().catch(() => {});
-    const hasPartial = partialDurationSeconds > 0;
-    const retryAfterMs = typeof details?.retryAfterMs === 'number' ? details.retryAfterMs : undefined;
-    return NextResponse.json({
-      error,
-      code,
-      ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
-      ...(details ? { details } : {}),
-      ...(hasPartial ? {
-        partialUrl,
-        partialDurationSeconds,
-        completedSpeechRequests,
-        totalSpeechRequests: speechSteps.length,
-      } : {}),
-    }, { status });
-  };
+  const filename = 'gemini-voiceover-' + requestId + '.wav';
+  const destination = path.join(directory, filename);
+  const temporary = destination + '.tmp';
 
   try {
-    for (const step of plan) {
-      if (step.kind === 'pause') {
-        audioParts.push(step);
-        await saveCheckpoint();
-        continue;
+    const pooled = await runGeminiKeyPool(async apiKey => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 240_000);
+      try {
+        return await fetch(
+          'https://generativelanguage.googleapis.com/v1beta/interactions',
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+            body: JSON.stringify(requestBody),
+            signal: controller.signal,
+          },
+        );
+      } finally {
+        clearTimeout(timer);
       }
+    }, modelId);
 
-      let pooled: GeminiPoolResult;
-      while (true) {
-        pooled = await runGeminiKeyPool(async apiKey => {
-          const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 180000);
-          try {
-            return await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-              body: JSON.stringify(speechRequest(model as GeminiVoiceModel, step.text, step.style, voice as string)),
-              signal: controller.signal,
-            });
-          } finally {
-            clearTimeout(timer);
-          }
-        }, model as string);
-
-        if (pooled.response || pooled.configured === 0) break;
-        // Waiting here is only for Abekyo's own project pacing. Provider quota
-        // errors already carry a diagnostic and are returned immediately.
-        if (pooled.diagnostic || pooled.retryAfterMs > 120_000) break;
-        await new Promise(resolve => setTimeout(resolve, Math.max(250, pooled.retryAfterMs + 50)));
+    if (!pooled.response) {
+      if (pooled.configured === 0 && pooled.diagnostic &&
+          [401, 403].includes(pooled.diagnostic.statusCode)) {
+        return NextResponse.json({
+          error: 'All configured Gemini account keys were rejected. Check the keys and model access in the home-page vault.',
+          code: 'INVALID_GEMINI_KEYS',
+          details: {
+            model: modelId,
+            statusCode: pooled.diagnostic.statusCode,
+            providerStatus: pooled.diagnostic.providerStatus,
+            providerMessage: pooled.diagnostic.message,
+          },
+        }, { status: 502 });
       }
-
-      if (!pooled.response) {
-        if (pooled.configured === 0 && pooled.diagnostic &&
-            [401, 403].includes(pooled.diagnostic.statusCode)) {
-          return await failure(502,
-            'All configured Gemini keys were rejected. Check the credentials and model access in the home-page vault.',
-            'INVALID_GEMINI_KEYS',
-            {
-              model,
-              statusCode: pooled.diagnostic.statusCode,
-              providerStatus: pooled.diagnostic.providerStatus,
-              providerMessage: pooled.diagnostic.message,
-            });
-        }
-        const unavailable = quotaError(pooled, model as string);
-        return await failure(pooled.configured === 0 ? 503 : 429, unavailable.error, unavailable.code, unavailable.details);
+      if (pooled.configured === 0) {
+        return NextResponse.json({
+          error: 'Add a Gemini API key in the home-page vault or configure GEMINI_API_KEY.',
+          code: 'NO_GEMINI_KEYS',
+        }, { status: 503 });
       }
-      if (!pooled.response.ok) {
-        const details = pooled.diagnostic ? {
-          model,
-          statusCode: pooled.diagnostic.statusCode,
-          providerStatus: pooled.diagnostic.providerStatus,
-          quotaKind: pooled.diagnostic.quotaKind,
-          quotaId: pooled.diagnostic.quotaId,
-          quotaMetric: pooled.diagnostic.quotaMetric,
-          providerMessage: pooled.diagnostic.message,
-        } : { model, statusCode: pooled.response.status };
-        const message = pooled.diagnostic?.message || 'Gemini could not generate one of the voice sections.';
-        return await failure(502, message, 'PROVIDER_FAILED', details);
-      }
-
-      const body: unknown = await pooled.response.json();
-      const wav = extractGeminiWav(body);
-      if (!wav) {
-        return await failure(502, 'Gemini did not return valid WAV audio for one of the voice sections.',
-          'INVALID_AUDIO', { model, completedSpeechRequests, totalSpeechRequests: speechSteps.length });
-      }
-      audioParts.push({ kind: 'audio', wav });
-      completedSpeechRequests += 1;
-      await saveCheckpoint();
+      const unavailable = quotaError(pooled, modelId);
+      const seconds = Math.max(1, Math.ceil(pooled.retryAfterMs / 1000));
+      return NextResponse.json(unavailable, {
+        status: 429,
+        headers: { 'Retry-After': String(seconds) },
+      });
     }
 
-    const assembled = assembleVoiceoverWav(audioParts);
-    const filename = 'gemini-voiceover-' + requestId + '.wav';
+    if (!pooled.response.ok) {
+      const details = pooled.diagnostic ? {
+        model: modelId,
+        statusCode: pooled.diagnostic.statusCode,
+        providerStatus: pooled.diagnostic.providerStatus,
+        quotaKind: pooled.diagnostic.quotaKind,
+        quotaId: pooled.diagnostic.quotaId,
+        quotaMetric: pooled.diagnostic.quotaMetric,
+        providerMessage: pooled.diagnostic.message,
+      } : { model: modelId, statusCode: pooled.response.status };
+      return NextResponse.json({
+        error: pooled.diagnostic?.message || 'Gemini could not generate this voiceover.',
+        code: 'PROVIDER_FAILED',
+        details,
+      }, { status: 502 });
+    }
+
+    const body: unknown = await pooled.response.json();
+    const wavBlocks = extractGeminiWavs(body);
+    if (!wavBlocks.length) {
+      return NextResponse.json({
+        error: 'Gemini returned no valid audio blocks. No file was saved.',
+        code: 'INVALID_AUDIO',
+      }, { status: 502 });
+    }
+
+    const assembled = assembleVoiceoverWav(wavBlocks.map(wav => ({ kind: 'audio' as const, wav })));
     await mkdir(directory, { recursive: true });
-    await writeFile(path.join(directory, filename), assembled.wav);
-    await rm(partialPath, { force: true }).catch(() => {});
+    await writeFile(temporary, assembled.wav);
+    await rename(temporary, destination);
     return NextResponse.json({
       url: '/uploads/audio/' + filename,
       size: assembled.wav.length,
       durationSeconds: assembled.durationSeconds,
-      speechRequests: speechSteps.length,
+      wordCount: parsed.wordCount,
+      speechRequests: 1,
+      speechParts: preflight.parts.length,
+      audioBlocks: wavBlocks.length,
+      estimatedInputTokens: preflight.estimatedTokens,
+      providerAttempts: pooled.configured,
       wordTimingStatus: 'unavailable',
       provider: 'gemini',
     });
   } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
     const timeout = error instanceof Error && error.name === 'AbortError';
     console.warn('[voiceover/production] synthesis', timeout ? 'timed out' : 'failed');
     const message = timeout
-      ? 'A Gemini voice section timed out after three minutes.'
+      ? 'Gemini voice generation timed out after four minutes.'
       : error instanceof Error && /WAV|audio format|voiceover is too large/i.test(error.message)
         ? error.message
-        : 'Gemini could not finish the voiceover.';
-    return await failure(502, message, 'VOICEOVER_FAILED', {
-      completedSpeechRequests,
-      totalSpeechRequests: speechSteps.length,
-    });
+        : 'Gemini could not finish the voiceover. No partial audio was generated.';
+    return NextResponse.json({ error: message, code: 'VOICEOVER_FAILED' }, { status: 502 });
+  } finally {
+    await rm(temporary, { force: true }).catch(() => {});
   }
 }

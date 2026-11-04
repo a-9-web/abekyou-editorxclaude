@@ -9,99 +9,77 @@ export {
   type GeminiVoiceModel,
   type GeminiPrebuiltVoice,
 } from './gemini-voice-constants';
+export { splitGeminiTtsText, GEMINI_TTS_REQUEST_CHUNK_CHARS } from './gemini-voice-chunking';
+import { splitGeminiTtsText, GEMINI_TTS_REQUEST_CHUNK_CHARS } from './gemini-voice-chunking';
+import type { GeminiTtsPart } from './voiceover-single-request';
+export type { GeminiTtsPart } from './voiceover-single-request';
 
-/**
- * Internal batching target, not a product input limit. Gemini 3.8 TTS has a
- * 32k-token context window; since this app does not token-count transcripts,
- * it uses a conservative character target and splits longer narration at
- * word boundaries instead of rejecting the user's full script.
- */
-export const GEMINI_TTS_REQUEST_CHUNK_CHARS = 6_000;
-
-/**
- * Find a whitespace boundary without cutting through an angle-bracket inline tag.
- * A tag may make a chunk slightly exceed maxChars when the tag itself crosses the
- * target boundary; preserving the complete control token is safer than splitting it.
- */
-function findSafeChunkCut(text: string, maxChars: number): number {
-  let insideTag = false;
-  let lastSafeWhitespace = -1;
-  const limit = Math.min(maxChars, text.length - 1);
-
-  for (let index = 0; index <= limit; index++) {
-    const char = text[index];
-    if (char === '<') insideTag = true;
-    else if (char === '>') insideTag = false;
-    else if (!insideTag && /\s/.test(char)) lastSafeWhitespace = index;
-  }
-
-  if (lastSafeWhitespace > 0) return lastSafeWhitespace;
-
-  if (insideTag) {
-    const tagEnd = text.indexOf('>', maxChars + 1);
-    if (tagEnd >= 0) {
-      const followingWhitespace = /\s/.exec(text.slice(tagEnd + 1));
-      return followingWhitespace
-        ? tagEnd + 1 + followingWhitespace.index
-        : tagEnd + 1;
-    }
-  }
-
-  return maxChars;
-}
-
-/** Split long transcripts before they reach the model's input-token ceiling. */
-export function splitGeminiTtsText(
+export function speechRequest(
+  model: GeminiVoiceModel,
   text: string,
-  maxChars = GEMINI_TTS_REQUEST_CHUNK_CHARS,
-): string[] {
-  if (!Number.isInteger(maxChars) || maxChars < 1) {
-    throw new Error('Gemini TTS chunk size must be a positive integer.');
-  }
-  const chunks: string[] = [];
-  let remaining = text.trim();
-  while (remaining.length > maxChars) {
-    const cut = findSafeChunkCut(remaining, maxChars);
-    const chunk = remaining.slice(0, cut).trim();
-    if (!chunk) throw new Error('Could not split narration into Gemini TTS requests.');
-    chunks.push(chunk);
-    remaining = remaining.slice(cut).trim();
-  }
-  if (remaining) chunks.push(remaining);
-  return chunks;
+  style: string,
+  voice: string,
+) {
+  return speechRequestFromParts(model, [{ text, style }], voice);
 }
 
-export function speechRequest(model: GeminiVoiceModel, text: string, style: string, voice: string) {
+/**
+ * Gemini 3.8 TTS Interactions request. Multiple ordered text blocks with
+ * speech_metadata annotations are separate delivery turns inside ONE call.
+ */
+export function speechRequestFromParts(
+  model: GeminiVoiceModel,
+  parts: GeminiTtsPart[],
+  voice: string,
+) {
+  if (!GEMINI_VOICE_MODELS.includes(model)) throw new Error('Unsupported Gemini TTS model.');
+  if (!parts.length) throw new Error('Gemini TTS requires at least one transcript part.');
   return {
     model,
     input: [{
       type: 'user_input',
-      content: [{
-        type: 'text', text,
-        annotations: [{ type: 'speech_metadata', style }],
-      }],
+      content: parts.map(part => ({
+        type: 'text',
+        text: part.text,
+        ...(part.style ? { annotations: [{ type: 'speech_metadata', style: part.style }] } : {}),
+      })),
     }],
     response_format: { type: 'audio' },
     generation_config: { speech_config: [{ voice }] },
   };
 }
 
-/** Gemini Interactions REST audio lives in steps[].content[].data. */
-export function extractGeminiWav(body: unknown): Buffer | null {
+/**
+ * Interactions REST can return one or more audio blocks in model_output steps.
+ * Keep their original order so multi-turn narration is not truncated to the last
+ * block exposed by the SDK's convenience output_audio property.
+ */
+export function extractGeminiWavs(body: unknown): Buffer[] {
   if (!body || typeof body !== 'object' || !('steps' in body) ||
-      !Array.isArray(body.steps)) return null;
-  for (const step of [...body.steps].reverse()) {
+      !Array.isArray(body.steps)) return [];
+  const result: Buffer[] = [];
+  let totalBytes = 0;
+  for (const step of body.steps) {
     if (!step || typeof step !== 'object' || step.type !== 'model_output' ||
         !Array.isArray(step.content)) continue;
-    for (const chunk of [...step.content].reverse()) {
+    for (const chunk of step.content) {
       if (!chunk || typeof chunk !== 'object' || chunk.type !== 'audio' ||
-          typeof chunk.data !== 'string' || chunk.data.length > 28_000_000 ||
+          typeof chunk.data !== 'string' || chunk.data.length > 56_000_000 ||
           !/^[a-zA-Z0-9+/=]+$/.test(chunk.data)) continue;
       const bytes = Buffer.from(chunk.data, 'base64');
-      if (bytes.length >= 44 && bytes.length <= 20_000_000 &&
-          bytes.subarray(0,4).toString('ascii') === 'RIFF' &&
-          bytes.subarray(8,12).toString('ascii') === 'WAVE') return bytes;
+      if (bytes.length < 44 || bytes.length > 40_000_000 ||
+          bytes.subarray(0, 4).toString('ascii') !== 'RIFF' ||
+          bytes.subarray(8, 12).toString('ascii') !== 'WAVE') continue;
+      totalBytes += bytes.length;
+      if (totalBytes > 80_000_000) return [];
+      result.push(bytes);
     }
   }
-  return null;
+  return result;
+}
+
+/** Compatibility helper for single-block auditions and older callers. */
+export function extractGeminiWav(body: unknown): Buffer | null {
+  const blocks = extractGeminiWavs(body);
+  return blocks.length ? blocks[blocks.length - 1] : null;
 }

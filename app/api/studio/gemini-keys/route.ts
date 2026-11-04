@@ -29,11 +29,11 @@ export async function POST(request: NextRequest) {
   try { body = await request.json(); }
   catch { return errorResponse(new Error('Invalid JSON.')); }
   if (!body || typeof body !== 'object' || Array.isArray(body))
-    return errorResponse(new Error('Expected key, label and optional project ID.'));
+    return errorResponse(new Error('Expected key and account label.'));
   const input = body as Record<string, unknown>;
   if (typeof input.key !== 'string' || typeof input.label !== 'string' ||
       (input.projectId !== undefined && typeof input.projectId !== 'string'))
-    return errorResponse(new Error('Expected key, label and optional project ID.'));
+    return errorResponse(new Error('Expected key and account label.'));
   try {
     const key = await addGeminiKey(input.key, input.label, input.projectId as string | undefined);
     return NextResponse.json({ key }, { status: 201, headers });
@@ -52,14 +52,15 @@ export async function PATCH(request: NextRequest) {
   const id = input.id;
   const action = input.action;
   if (typeof id !== 'string' ||
-      !['activate', 'disable', 'set-project'].includes(String(action)) ||
-      (input.projectId !== undefined && typeof input.projectId !== 'string'))
+      !['activate', 'disable', 'set-project', 'rename'].includes(String(action)) ||
+      (input.projectId !== undefined && typeof input.projectId !== 'string') ||
+      (input.label !== undefined && typeof input.label !== 'string'))
     return errorResponse(new Error('Invalid key update.'));
   try {
     const key = await updateGeminiKey(
       id,
-      action as 'activate' | 'disable' | 'set-project',
-      input.projectId as string | undefined,
+      action as 'activate' | 'disable' | 'set-project' | 'rename',
+      (action === 'rename' ? input.label : input.projectId) as string | undefined,
     );
     return key ? NextResponse.json({ key }, { headers }) : errorResponse(new Error('Key not found.'), 404);
   } catch (error) {

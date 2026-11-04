@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 interface QuotaCooldown {
   cooldownUntil: number;
@@ -15,7 +15,6 @@ interface VaultKey {
   maskedKey: string;
   status: 'active' | 'cooldown' | 'invalid';
   cooldownUntil?: number;
-  projectId?: string;
   quotaCooldowns?: Record<string, QuotaCooldown>;
   totalCalls: number;
   successfulCalls?: number;
@@ -43,41 +42,42 @@ function formatDuration(milliseconds: number): string {
   return remainder + 's';
 }
 
-function remainingCooldown(item: VaultKey, now: number): number {
-  const own = item.cooldownUntil ?? 0;
-  const shared = Object.values(item.quotaCooldowns ?? {}).reduce(
-    (latest, cooldown) => Math.max(latest, cooldown.cooldownUntil),
+function effectiveCooldownUntil(item: VaultKey): number {
+  return Math.max(
+    item.cooldownUntil ?? 0,
+    ...Object.values(item.quotaCooldowns ?? {}).map(value => value.cooldownUntil),
     0,
   );
-  return Math.max(0, own, shared) - now;
 }
 
 function quotaDescription(item: VaultKey): string {
   const entries = Object.entries(item.quotaCooldowns ?? {});
   if (!entries.length) return '';
   return entries.map(([model, cooldown]) => {
-    const kind = cooldown.quotaKind === 'daily' ? 'daily quota' :
-      cooldown.quotaKind === 'minute' ? 'per-minute quota' : 'provider quota';
+    const kind = cooldown.quotaKind === 'daily' ? 'daily limit' :
+      cooldown.quotaKind === 'minute' ? 'per-minute limit' : 'provider limit';
     return model + ' · ' + kind;
   }).join(' · ');
 }
 
 export function GeminiKeyVaultPanel({ onError }: { onError: (message: string) => void }) {
   const [keys, setKeys] = useState<VaultKey[]>([]);
+  const [expanded, setExpanded] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
   const [secret, setSecret] = useState('');
   const [label, setLabel] = useState('');
-  const [projectId, setProjectId] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [deleteId, setDeleteId] = useState<string | null>(null);
-  const [projectDrafts, setProjectDrafts] = useState<Record<string, string>>({});
+  const [editingLabelId, setEditingLabelId] = useState<string | null>(null);
+  const [labelDraft, setLabelDraft] = useState('');
   const [now, setNow] = useState(0);
 
   const load = useCallback(async () => {
     const response = await fetch('/api/studio/gemini-keys', { cache: 'no-store' });
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(String(data.error || 'Could not load vault.'));
+    if (!response.ok) throw new Error(String(data.error || 'Could not load key vault.'));
     setKeys(Array.isArray(data.keys) ? data.keys : []);
   }, []);
 
@@ -89,18 +89,32 @@ export function GeminiKeyVaultPanel({ onError }: { onError: (message: string) =>
         .finally(() => { if (mounted) setLoading(false); });
     };
     refresh();
-    const poll = window.setInterval(refresh, 5_000);
+    const poll = window.setInterval(refresh, 15_000);
     const initialTick = window.setTimeout(() => { if (mounted) setNow(Date.now()); }, 0);
     const ticker = window.setInterval(() => setNow(Date.now()), 1_000);
     return () => {
       mounted = false;
       window.clearInterval(poll);
-      window.clearInterval(ticker);
       window.clearTimeout(initialTick);
+      window.clearInterval(ticker);
     };
   }, [load, onError]);
 
-  const action = async (method: 'POST' | 'PATCH' | 'DELETE', data: Record<string, string>) => {
+  const orderedKeys = useMemo(() => [...keys].sort((a, b) =>
+    a.source === 'environment' ? -1 : b.source === 'environment' ? 1 : 0,
+  ), [keys]);
+  const readyCount = keys.filter(item =>
+    item.status !== 'invalid' && effectiveCooldownUntil(item) <= now,
+  ).length;
+  const cooldownCount = keys.filter(item =>
+    item.status !== 'invalid' && effectiveCooldownUntil(item) > now,
+  ).length;
+  const invalidCount = keys.filter(item => item.status === 'invalid').length;
+
+  const action = async (
+    method: 'POST' | 'PATCH' | 'DELETE',
+    data: Record<string, string>,
+  ) => {
     if (busy) return;
     setBusy(true);
     setMessage('');
@@ -112,16 +126,20 @@ export function GeminiKeyVaultPanel({ onError }: { onError: (message: string) =>
         body: JSON.stringify(data),
       });
       const payload = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(String(payload.error || 'Gemini key operation failed.'));
+      if (!response.ok) throw new Error(String(payload.error || 'Key vault operation failed.'));
       if (method === 'POST') {
         setSecret('');
         setLabel('');
-        setProjectId('');
+        setAddOpen(false);
+      }
+      if (method === 'PATCH' && data.action === 'rename') {
+        setEditingLabelId(null);
+        setLabelDraft('');
       }
       setDeleteId(null);
       await load();
-      setMessage(method === 'POST' ? 'Key saved privately.' :
-        method === 'DELETE' ? 'Key deleted.' : 'Key settings updated.');
+      setMessage(method === 'POST' ? 'Account key saved privately.' :
+        method === 'DELETE' ? 'Account key deleted.' : 'Account settings updated.');
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error));
     } finally {
@@ -129,130 +147,222 @@ export function GeminiKeyVaultPanel({ onError }: { onError: (message: string) =>
     }
   };
 
-  const orderedKeys = [...keys].sort((a, b) =>
-    (a.source === 'environment' ? -1 : b.source === 'environment' ? 1 : 0),
-  );
-
   return (
-    <section aria-label="Gemini Multi-Key Vault" className="liquid-glass-card space-y-4 border border-indigo-400/25 p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold text-white">Gemini Key Vault</h2>
-          <p className="mt-1 max-w-3xl text-xs leading-relaxed text-slate-400">
-            Manage your Gemini keys from the home page. Keys with the same Google project ID share a model-specific quota cooldown and request pacing.
+    <section aria-label="Gemini account vault"
+      className="liquid-glass-card space-y-3 border border-indigo-400/20 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-base font-semibold text-white">Gemini accounts</h2>
+            <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[10px] text-slate-300">
+              {loading ? 'Loading…' : keys.length + ' connected'}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-slate-400">
+            {loading ? 'Checking account availability.' :
+              readyCount + ' ready' + (cooldownCount ? ' · ' + cooldownCount + ' cooling down' : '') +
+              (invalidCount ? ' · ' + invalidCount + ' disabled' : '')}
           </p>
         </div>
-        <button type="button" disabled={busy || loading} onClick={() => void load().catch(error => onError(String(error)))}
-          className="rounded-lg border border-white/20 px-3 py-2 text-xs text-indigo-200">Refresh status</button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" disabled={loading}
+            onClick={() => void load().catch(error => onError(error instanceof Error ? error.message : String(error)))}
+            className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/[0.05]">
+            Refresh
+          </button>
+          <button type="button" aria-expanded={expanded} aria-controls="gemini-account-manager"
+            onClick={() => {
+              setExpanded(value => !value);
+              if (expanded) { setAddOpen(false); setEditingLabelId(null); setDeleteId(null); }
+            }}
+            className="rounded-lg border border-indigo-400/30 bg-indigo-400/[0.06] px-3 py-2 text-xs font-semibold text-indigo-100 hover:bg-indigo-400/[0.12]">
+            {expanded ? 'Close manager' : 'Manage accounts'}
+            <span aria-hidden="true" className="ml-2">{expanded ? '−' : '＋'}</span>
+          </button>
+        </div>
       </div>
 
-      <form onSubmit={event => {
-        event.preventDefault();
-        void action('POST', { key: secret, label, projectId });
-      }} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(130px,0.8fr)_minmax(180px,1.2fr)_minmax(180px,1fr)_auto] sm:items-end">
-        <label className="text-xs text-slate-300">Account label
-          <input aria-label="Gemini key label" value={label} maxLength={80} onChange={event => setLabel(event.target.value)}
-            placeholder="Account 1 — Main" autoComplete="off" className="studio-step-input mt-2 block w-full p-3" />
-        </label>
-        <label className="text-xs text-slate-300">Gemini API key
-          <input aria-label="New Gemini API key" type="password" value={secret} autoComplete="off" spellCheck={false}
-            onChange={event => setSecret(event.target.value)} placeholder="Paste key or .env assignment"
-            className="studio-step-input mt-2 block w-full p-3" />
-        </label>
-        <label className="text-xs text-slate-300">Google project ID
-          <input aria-label="Google project ID" value={projectId} maxLength={120} onChange={event => setProjectId(event.target.value)}
-            placeholder="Same ID for keys in one project" autoComplete="off"
-            className="studio-step-input mt-2 block w-full p-3" />
-        </label>
-        <button type="submit" disabled={busy || !label.trim() || !secret.trim()}
-          className="liquid-btn-primary px-4 py-3 text-xs">Add key</button>
-      </form>
-      {message && <p role="status" className="text-xs text-emerald-200">{message}</p>}
-      {loading && <p role="status" className="text-xs text-slate-400">Loading key status…</p>}
-      {!loading && !orderedKeys.length && <p className="rounded-xl border border-white/10 p-3 text-xs text-slate-400">
-        No keys are configured yet. Add a key above or configure GEMINI_API_KEY in .env.local.
-      </p>}
-
-      <div className="space-y-3">
-        {orderedKeys.map(item => {
-          const remaining = remainingCooldown(item, now);
-          const displayStatus = item.status === 'invalid' ? 'invalid' : remaining > 0 ? 'cooldown' : 'active';
-          const quotaInfo = quotaDescription(item);
-          const isEnvironment = item.source === 'environment';
-          return (
-            <article key={item.id} className="rounded-xl border border-white/10 bg-black/15 p-3 sm:p-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="truncate text-sm font-semibold text-white">{item.label}</p>
-                    {isEnvironment && <span className="rounded-md border border-sky-400/25 bg-sky-400/10 px-2 py-0.5 text-[10px] text-sky-200">.env.local · session stats</span>}
-                    <span className={'text-xs ' + (displayStatus === 'active' ? 'text-emerald-300' : displayStatus === 'cooldown' ? 'text-amber-300' : 'text-rose-300')}>
-                      {displayStatus === 'active' ? '● Active' : displayStatus === 'cooldown' ? '○ Cooldown' : '× Disabled / Invalid'}
-                    </span>
-                  </div>
-                  <p className="mt-1 font-mono text-xs text-slate-400">{item.maskedKey}</p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    {item.projectId ? 'Project: ' + item.projectId : 'Project ID not set'}
-                    {' · '}{item.totalCalls} attempts
-                    {' · '}{item.successfulCalls ?? 0} successful
-                    {' · '}{item.rateLimitedCalls ?? 0} rate limited
-                    {' · '}{item.failedCalls ?? 0} other failures
-                  </p>
-                  {remaining > 0 && <p className="mt-2 text-xs font-medium text-amber-200">
-                    Available in {formatDuration(remaining)}
-                    {item.cooldownUntil && <span className="font-normal text-slate-400"> · Expires {new Date(Math.max(item.cooldownUntil, ...Object.values(item.quotaCooldowns ?? {}).map(q => q.cooldownUntil))).toLocaleTimeString()}</span>}
-                  </p>}
-                  {quotaInfo && <p className="mt-1 text-[11px] text-amber-200/80">{quotaInfo}</p>}
-                  {item.lastOutcomeAt && <p className="mt-1 text-[11px] text-slate-500">
-                    Last request: {new Date(item.lastOutcomeAt).toLocaleString()}
-                    {item.lastStatusCode !== undefined ? ' · HTTP ' + (item.lastStatusCode || 'network error') : ''}
-                    {item.lastModel ? ' · ' + item.lastModel : ''}
-                  </p>}
-                  {item.lastError && <p className="mt-1 break-words text-[11px] text-rose-200/80">{item.lastError}</p>}
-                  {isEnvironment && displayStatus === 'invalid' && <p className="mt-1 text-[11px] text-amber-200/80">
-                    Correct GEMINI_API_KEY in .env.local and restart Abekyo. The environment credential is read-only here.
-                  </p>}
-                  {item.lastQuotaId && <p className="mt-1 break-all text-[10px] text-slate-500">Quota: {item.lastQuotaId}{item.lastQuotaMetric ? ' · ' + item.lastQuotaMetric : ''}</p>}
+      {!expanded && (
+        <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {orderedKeys.map(item => {
+            const until = effectiveCooldownUntil(item);
+            const remaining = Math.max(0, until - now);
+            const status = item.status === 'invalid' ? 'disabled' :
+              item.status === 'cooldown' || remaining > 0 ? 'cooldown' : 'ready';
+            return (
+              <div key={item.id} className="rounded-xl border border-white/10 bg-black/10 px-3 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="truncate text-sm font-semibold text-white">{item.label}</p>
+                  <span className={'text-[11px] ' + (status === 'ready' ? 'text-emerald-300' :
+                    status === 'cooldown' ? 'text-amber-300' : 'text-rose-300')}>
+                    {status === 'ready' ? '● Ready' : status === 'cooldown' ? '○ Cooling down' : '× Disabled'}
+                  </span>
                 </div>
-                {!isEnvironment && <div className="flex flex-wrap gap-2">
-                  {displayStatus === 'invalid' ?
-                    <button type="button" disabled={busy} onClick={() => void action('PATCH', { id: item.id, action: 'activate' })}
-                      className="rounded-lg border border-emerald-500/30 px-3 py-2 text-xs text-emerald-200">Reactivate</button> :
-                    displayStatus === 'active' ?
-                      <button type="button" disabled={busy} onClick={() => void action('PATCH', { id: item.id, action: 'disable' })}
-                        className="rounded-lg border border-white/20 px-3 py-2 text-xs text-slate-200">Disable</button> :
-                      <span className="self-center text-[11px] text-amber-200/80">Cooldown managed automatically</span>}
-                  <button type="button" disabled={busy} onClick={() => {
-                    if (deleteId !== item.id) { setDeleteId(item.id); return; }
-                    void action('DELETE', { id: item.id });
-                  }} className="rounded-lg border border-rose-500/25 px-3 py-2 text-xs text-rose-300">
-                    {deleteId === item.id ? 'Confirm delete?' : 'Delete'}
-                  </button>
-                </div>}
+                <p className="mt-1 font-mono text-[11px] text-slate-400">{item.maskedKey}</p>
+                <p className="mt-1 text-[11px] text-slate-500">
+                  {item.totalCalls} requests · {item.successfulCalls ?? 0} successful
+                </p>
+                {remaining > 0 && (
+                  <p className="mt-1 text-[11px] text-amber-200">Ready in {formatDuration(remaining)}</p>
+                )}
               </div>
-              {!isEnvironment && <div className="mt-3 flex flex-wrap items-end gap-2 border-t border-white/5 pt-3">
-                <label className="min-w-[220px] flex-1 text-[11px] text-slate-400">Google project ID
-                  <input aria-label={'Project ID for ' + item.label}
-                    value={projectDrafts[item.id] ?? item.projectId ?? ''}
-                    onChange={event => setProjectDrafts(current => ({ ...current, [item.id]: event.target.value }))}
-                    maxLength={120} className="studio-step-input mt-1 block w-full px-3 py-2 text-xs"
-                    placeholder="Enter exact project ID to group shared quotas" />
-                </label>
-                <button type="button" disabled={busy}
-                  onClick={() => void action('PATCH', { id: item.id, action: 'set-project', projectId: projectDrafts[item.id] ?? item.projectId ?? '' })}
-                  className="rounded-lg border border-indigo-400/30 px-3 py-2 text-xs text-indigo-200">Save project ID</button>
-              </div>}
-              {!item.projectId && <p className="mt-2 text-[11px] text-amber-200/75">
-                Add the exact Google Cloud project ID. Without it, Abekyo cannot know which other credentials share this project’s quota.
-              </p>}
-            </article>
-          );
-        })}
-      </div>
+            );
+          })}
+          {!loading && !orderedKeys.length && (
+            <p className="rounded-xl border border-white/10 px-3 py-3 text-xs text-slate-400">
+              No Gemini accounts yet. Select Manage accounts to add your first key.
+            </p>
+          )}
+        </div>
+      )}
 
-      <p className="text-xs leading-relaxed text-slate-500">
-        API secrets remain in .studio-private/gemini_keys.json and are never returned to the browser. The environment key is read from GEMINI_API_KEY; its counters are held in server memory and restart when the server restarts. Set GEMINI_PROJECT_ID beside it in .env.local to group it with the matching project.
-      </p>
+      {expanded && (
+        <div id="gemini-account-manager" className="space-y-3 border-t border-white/10 pt-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-white">Connected accounts</p>
+              <p className="mt-1 text-xs text-slate-500">Names help you identify the Google account. The original key is never shown again.</p>
+            </div>
+            <button type="button" disabled={busy} onClick={() => {
+              setAddOpen(value => !value);
+              setEditingLabelId(null);
+              setDeleteId(null);
+            }} className="liquid-btn-primary px-3 py-2 text-xs">
+              {addOpen ? 'Cancel' : '+ Add account'}
+            </button>
+          </div>
+
+          {addOpen && (
+            <form onSubmit={event => {
+              event.preventDefault();
+              void action('POST', { key: secret, label });
+            }} className="grid gap-3 rounded-xl border border-indigo-400/20 bg-indigo-400/[0.035] p-3 sm:grid-cols-[minmax(150px,0.8fr)_minmax(200px,1.2fr)_auto] sm:items-end">
+              <label className="text-xs text-slate-300">Account name
+                <input aria-label="Gemini key label" value={label} maxLength={80}
+                  onChange={event => setLabel(event.target.value)}
+                  placeholder="Google account 1" autoComplete="off"
+                  className="studio-step-input mt-2 block w-full p-3" />
+              </label>
+              <label className="text-xs text-slate-300">Gemini API key
+                <input aria-label="New Gemini API key" type="password" value={secret}
+                  autoComplete="new-password" spellCheck={false}
+                  onChange={event => setSecret(event.target.value)}
+                  placeholder="Paste API key" className="studio-step-input mt-2 block w-full p-3" />
+              </label>
+              <button type="submit" disabled={busy || !label.trim() || !secret.trim()}
+                className="liquid-btn-primary px-4 py-3 text-xs">Save account</button>
+            </form>
+          )}
+
+          {message && <p role="status" className="text-xs text-emerald-200">{message}</p>}
+          {!loading && !orderedKeys.length && (
+            <p className="rounded-xl border border-white/10 p-4 text-xs text-slate-400">
+              No Gemini accounts are configured. Add your first account above or configure GEMINI_API_KEY in .env.local.
+            </p>
+          )}
+
+          <div className="space-y-2">
+            {orderedKeys.map(item => {
+              const until = effectiveCooldownUntil(item);
+              const remaining = Math.max(0, until - now);
+              const status = item.status === 'invalid' ? 'invalid' :
+                item.status === 'cooldown' || remaining > 0 ? 'cooldown' : 'active';
+              const isEnvironment = item.source === 'environment';
+              return (
+                <article key={item.id} className="rounded-xl border border-white/10 bg-black/15 p-3 sm:p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-semibold text-white">{item.label}</p>
+                        {isEnvironment && <span className="rounded-md border border-sky-400/25 bg-sky-400/10 px-2 py-0.5 text-[10px] text-sky-200">.env.local</span>}
+                        <span className={'text-xs ' + (status === 'active' ? 'text-emerald-300' :
+                          status === 'cooldown' ? 'text-amber-300' : 'text-rose-300')}>
+                          {status === 'active' ? '● Ready' : status === 'cooldown' ? '○ Cooldown' : '× Disabled'}
+                        </span>
+                      </div>
+                      <p className="mt-1 font-mono text-xs text-slate-400">{item.maskedKey}</p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {item.totalCalls} attempts · {item.successfulCalls ?? 0} successful ·
+                        {' '}{item.rateLimitedCalls ?? 0} rate limited · {item.failedCalls ?? 0} other failures
+                      </p>
+                      {remaining > 0 && (
+                        <p className="mt-2 text-xs font-medium text-amber-200">
+                          Available in {formatDuration(remaining)}
+                          <span className="ml-2 font-normal text-slate-500">· {new Date(until).toLocaleTimeString()}</span>
+                        </p>
+                      )}
+                      {quotaDescription(item) && <p className="mt-1 text-[11px] text-amber-200/80">{quotaDescription(item)}</p>}
+                      {item.lastOutcomeAt && <p className="mt-1 text-[11px] text-slate-500">
+                        Last request: {new Date(item.lastOutcomeAt).toLocaleString()}
+                        {item.lastStatusCode !== undefined ? ' · HTTP ' + (item.lastStatusCode || 'network error') : ''}
+                        {item.lastModel ? ' · ' + item.lastModel : ''}
+                      </p>}
+                      {item.lastError && <p className="mt-1 break-words text-[11px] text-rose-200/80">{item.lastError}</p>}
+                      {item.lastQuotaId && <p className="mt-1 break-all text-[10px] text-slate-500">
+                        Quota: {item.lastQuotaId}{item.lastQuotaMetric ? ' · ' + item.lastQuotaMetric : ''}
+                      </p>}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!isEnvironment && (
+                        <button type="button" disabled={busy}
+                          onClick={() => {
+                            setEditingLabelId(item.id);
+                            setLabelDraft(item.label);
+                            setAddOpen(false);
+                            setDeleteId(null);
+                          }}
+                          className="rounded-lg border border-white/15 px-3 py-2 text-xs text-slate-200">Rename</button>
+                      )}
+                      {!isEnvironment && (status === 'invalid' ?
+                        <button type="button" disabled={busy}
+                          onClick={() => void action('PATCH', { id: item.id, action: 'activate' })}
+                          className="rounded-lg border border-emerald-500/30 px-3 py-2 text-xs text-emerald-200">Reactivate</button> :
+                        status === 'active' ?
+                          <button type="button" disabled={busy}
+                            onClick={() => void action('PATCH', { id: item.id, action: 'disable' })}
+                            className="rounded-lg border border-white/15 px-3 py-2 text-xs text-slate-200">Disable</button> :
+                          <span className="self-center text-[11px] text-amber-200/80">Cooldown is automatic</span>)}
+                      {!isEnvironment && (
+                        <button type="button" disabled={busy} onClick={() => {
+                          if (deleteId !== item.id) { setDeleteId(item.id); return; }
+                          void action('DELETE', { id: item.id });
+                        }} className="rounded-lg border border-rose-500/25 px-3 py-2 text-xs text-rose-300">
+                          {deleteId === item.id ? 'Confirm delete?' : 'Delete'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {editingLabelId === item.id && (
+                    <form onSubmit={event => {
+                      event.preventDefault();
+                      void action('PATCH', { id: item.id, action: 'rename', label: labelDraft });
+                    }} className="mt-3 flex flex-wrap items-end gap-2 border-t border-white/5 pt-3">
+                      <label className="min-w-[180px] flex-1 text-xs text-slate-400">Account name
+                        <input aria-label={'Rename ' + item.label} value={labelDraft} maxLength={80}
+                          onChange={event => setLabelDraft(event.target.value)}
+                          className="studio-step-input mt-1 block w-full px-3 py-2 text-xs" />
+                      </label>
+                      <button type="submit" disabled={busy || !labelDraft.trim()}
+                        className="rounded-lg border border-indigo-400/30 px-3 py-2 text-xs text-indigo-200">Save name</button>
+                      <button type="button" disabled={busy} onClick={() => {
+                        setEditingLabelId(null); setLabelDraft('');
+                      }} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-400">Cancel</button>
+                    </form>
+                  )}
+                  {isEnvironment && status === 'invalid' && <p className="mt-2 text-[11px] text-amber-200/80">
+                    Correct GEMINI_API_KEY in .env.local and restart Abekyo. This environment key is read-only here.
+                  </p>}
+                </article>
+              );
+            })}
+          </div>
+          <p className="text-[11px] leading-relaxed text-slate-500">
+            Account names are for your reference; each distinct saved API key is paced separately and used as its own quota account. API secrets remain private in .studio-private/gemini_keys.json and are never returned to the browser. Environment-key usage counters reset when the server restarts.
+          </p>
+        </div>
+      )}
     </section>
   );
 }

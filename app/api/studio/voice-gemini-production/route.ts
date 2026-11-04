@@ -7,7 +7,7 @@ import {
   GEMINI_PREBUILT_VOICES,
   splitGeminiTtsText,
   speechRequest,
-  extractGeminiWav,
+  extractGeminiWavs,
   type GeminiVoiceModel,
 } from '@/lib/studio/gemini-voice';
 import { assembleVoiceoverWav, type VoiceoverAudioPart } from '@/lib/studio/voiceover-production';

@@ -22,7 +22,7 @@ const initialEnv=process.env.GEMINI_API_KEY;
 beforeEach(async()=>{
   expect(GEMINI_VAULT_PATH).toContain('.studio-private-test');
   await rm(path.dirname(GEMINI_VAULT_PATH),{recursive:true,force:true});
-  tick+=20_000;
+  tick+=20_500;
   vi.spyOn(Date,'now').mockImplementation(()=>tick);
   delete process.env.GEMINI_API_KEY;
 });
@@ -95,10 +95,10 @@ describe('Gemini key vault private storage and automatic rotation',()=>{
     expect(first.lease?.id).toBe(a.id);
     const second=await acquireGeminiKey();
     expect(second.lease?.id).toBe(b.id);
-    await finishGeminiKey(a.id,'rate-limited',20_000);
+    await finishGeminiKey(a.id,'rate-limited',40_000);
     await finishGeminiKey(b.id,'ok');
     expect((await listGeminiKeys()).find(k=>k.id===a.id)?.status).toBe('cooldown');
-    tick+=4_600;
+    tick+=20_500;
     expect((await acquireGeminiKey()).lease?.id).toBe(b.id);
     await finishGeminiKey(b.id,'ok');
     tick+=21_000;
@@ -117,6 +117,24 @@ describe('Gemini key vault private storage and automatic rotation',()=>{
     const statuses=(await listGeminiKeys()).map(k=>k.status);
     expect(statuses).toEqual(['cooldown','active']);
     expect(JSON.stringify(outcome)).not.toContain(keyOne);
+  });
+  it('uses account names and distinct keys as independent buckets without project IDs',async()=>{
+    const accounts=[
+      await addGeminiKey(keyOne,'Google account one'),
+      await addGeminiKey(keyTwo,'Google account two'),
+      await addGeminiKey('AIza'+'E'.repeat(35),'Google account three'),
+    ];
+    const attempted:string[]=[];
+    const result=await runGeminiKeyPool(async secret=>{
+      attempted.push(secret);
+      return new Response('{}',{status:attempted.length<3?429:200});
+    },'gemini-3.8-flash-tts');
+    expect(result.response?.status).toBe(200);
+    expect(attempted).toEqual([keyOne,keyTwo,'AIza'+'E'.repeat(35)]);
+    const listed=await listGeminiKeys();
+    expect(listed.map(item=>item.label)).toEqual(accounts.map(item=>item.label));
+    expect(listed.every(item=>!item.projectId)).toBe(true);
+    expect(listed.map(item=>item.totalCalls)).toEqual([1,1,1]);
   });
   it('shares model quota cooldowns across keys in the same Google project without retrying siblings',async()=>{
     const a=await addGeminiKey(keyOne,'Project A key 1','shared-project');
@@ -168,9 +186,9 @@ describe('Gemini key vault private storage and automatic rotation',()=>{
     await finishGeminiKey(a.id,'ok',0,undefined,'gemini-3.8-flash-tts');
     const waiting=await acquireGeminiKey(new Set(),'gemini-3.8-flash-tts');
     expect(waiting.lease).toBeUndefined();
-    expect(waiting.availability?.nextRetryMs).toBe(20_000);
+    expect(waiting.availability?.nextRetryMs).toBe(20_500);
     expect(waiting.availability?.configured).toBe(2);
-    tick+=20_000;
+    tick+=20_500;
     const next=await acquireGeminiKey(new Set(),'gemini-3.8-flash-tts');
     expect(next.lease?.id).toBe(b.id);
   });
@@ -215,6 +233,19 @@ describe('localhost vault management API',()=>{
     expect((await updated.json()).key.projectId).toBe('google-project-456');
     const deleted=await DELETE(req('DELETE',{id:item.id}));
     expect((await deleted.json()).deleted).toBe(true);
+  });
+  it('renames a saved account without changing its credential or usage',async()=>{
+    const created=await POST(req('POST',{label:'Old account name',key:keyOne}));
+    expect(created.status).toBe(201);
+    const saved=(await created.json()).key;
+    const renamed=await PATCH(req('PATCH',{id:saved.id,action:'rename',label:'Narrator account 1'}));
+    expect(renamed.status).toBe(200);
+    expect((await renamed.json()).key).toMatchObject({
+      id:saved.id,
+      label:'Narrator account 1',
+      maskedKey:saved.maskedKey,
+      totalCalls:0,
+    });
   });
   it('accepts AQ keys through the management API without returning unmasked material',async()=>{
     const response=await POST(req('POST',{label:'Account AQ',key:aqKey}));

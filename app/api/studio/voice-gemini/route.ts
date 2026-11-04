@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 const samples = new Map<string, { url: string; expires: number }>();
 
 /**
- * Short sample only — A/B audition against Edge TTS before adopting a provider.
+ * Short Gemini TTS audition. Successful identical samples are cached to avoid repeat requests.
  * No call is made until the user clicks the corresponding button.
  * Gemini 3.8 uses the Interactions API and returns WAV with a RIFF header.
  */
