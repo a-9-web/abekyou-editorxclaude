@@ -228,7 +228,7 @@ export async function addGeminiKey(value: string, label: string, projectId?: str
     const keys = await loadUnsafe();
     if (keys.length >= MAX_KEYS) throw new Error('Key vault supports at most 30 saved keys.');
     if (keys.some(item => item.key === secret) || configuredEnvironmentKey() === secret)
-      throw new Error('This Gemini key is already configured.');
+      throw new Error('This Gemini key is already stored or configured.');
     const item: StoredGeminiKey = {
       id: randomUUID(), key: secret, label: label.trim(), maskedKey: maskGeminiKey(secret),
       status: 'active', totalCalls: 0, successfulCalls: 0, rateLimitedCalls: 0, failedCalls: 0,

@@ -235,7 +235,7 @@ describe('full-script Gemini voiceover production API', () => {
     expect(body.retryAfterMs).toBe(286_000);
     expect(body.completedSpeechRequests).toBe(1);
     expect(body.totalSpeechRequests).toBe(2);
-    expect(body.partialUrl).toMatch(/^\\/uploads\\/audio\\/gemini-voiceover-partial-[a-z0-9-]+\\.wav$/i);
+    expect(body.partialUrl).toMatch(/^\/uploads\/audio\/gemini-voiceover-partial-[a-z0-9-]+\.wav$/i);
 
     const partialPath = path.join(process.cwd(), 'public', body.partialUrl.slice(1));
     try {

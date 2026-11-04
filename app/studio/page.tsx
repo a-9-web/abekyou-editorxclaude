@@ -694,7 +694,8 @@ export default function StudioPage() {
     for(;;){
       response=await call();
       data=await response.json().catch(()=>({}));
-      if(response.status!==429||engine!=='gemini')break;
+      if(response.status!==429||engine!=='gemini'||
+        data.code==='DAILY_QUOTA_EXHAUSTED'||data.code==='INVALID_GEMINI_KEYS')break;
       // A key may be resting while another becomes available. Respect the
       // server's retry delay instead of imposing fixed waits between scenes.
       const retry=typeof data.retryAfterMs==='number'&&Number.isFinite(data.retryAfterMs)

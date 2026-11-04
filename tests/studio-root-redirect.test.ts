@@ -7,6 +7,7 @@ const routerPush=vi.fn();
 vi.mock('next/navigation',()=>({useRouter:()=>({push:routerPush})}));
 vi.mock('next/link',()=>({default:({href,children,...rest}:{href:string;children:React.ReactNode})=>
   createElement('a',{href,...rest},children)}));
+vi.mock('@/components/studio/GeminiKeyVaultPanel',()=>({GeminiKeyVaultPanel:()=>null}));
 
 import ProjectHub from '@/app/page';
 
