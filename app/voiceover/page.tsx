@@ -312,7 +312,11 @@ export default function VoiceoverPage() {
       const response = await fetch('/api/voiceover/production', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({\n          script, style, voice, model,\n          savedProfileNames: profiles.map(profile => profile.name),\n          selectedProfileName: selectedProfileName,\n        }),
+        body: JSON.stringify({
+          script, style, voice, model,
+          savedProfileNames: profiles.map(profile => profile.name),
+          selectedProfileName,
+        }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || typeof payload.url !== 'string' ||
