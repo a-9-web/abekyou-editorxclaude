@@ -5,7 +5,7 @@ import { buildGeminiSingleRequestParts, preflightGeminiVoiceover } from '@/lib/s
 describe('single-request voiceover preflight', () => {
   it('keeps voice changes and pauses inside ordered parts of one request', () => {
     const parsed = parseVoiceoverScript(
-      'First line.\n---\n[VOICE: quieter, more intimate]\n*Then softly.*\n[SILENCE: 2.5s]\nFinal line.',
+      'First line.\n---\n[STYLE: quieter, more intimate]\n*Then softly.*\n[SILENCE: 2.5s]\nFinal line.',
     );
     const parts = buildGeminiSingleRequestParts(parsed, 'Warm narrator');
     expect(parts).toHaveLength(3);
@@ -20,7 +20,7 @@ describe('single-request voiceover preflight', () => {
   });
   it('preserves Gemini inline vocal tags and ignores non-spoken SFX and music notes', () => {
     const parsed = parseVoiceoverScript(
-      '[SFX: distant thunder]\n[VOICE: tired, breathless]\nThe climb was long. <pant> But we made it. <sigh>\n[MUSIC: soft piano]',
+      '[SFX: distant thunder]\n[STYLE: tired, breathless]\nThe climb was long. <pant> But we made it. <sigh>\n[MUSIC: soft piano]',
     );
     const parts = buildGeminiSingleRequestParts(parsed, 'Documentary narrator');
     expect(parts).toHaveLength(1);
