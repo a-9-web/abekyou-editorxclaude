@@ -5,7 +5,7 @@
  * Gemini-native angle-bracket vocal tags stay inline in speech text so the model can
  * generate momentary vocal events. Scripted pauses are assembled separately.
  */
-export type VoiceoverDirectiveKind = 'sfx' | 'music' | 'silence' | 'voice' | 'unknown';
+export type VoiceoverDirectiveKind = 'sfx' | 'music' | 'silence' | 'voice' | 'style' | 'unknown';
 
 /** Gemini 3.8 TTS inline vocal and pause tags supported by the current prompting guide. */
 export const GEMINI_INLINE_VOCAL_TAGS = [
@@ -30,8 +30,10 @@ export interface VoiceoverSpeechSegment extends SourceRange {
   kind: 'speech';
   text: string;
   delivery: 'default' | 'soft';
-  /** Active [VOICE: ...] direction inherited from the script, when present. */
-  voiceDirection?: string;
+  /** Active saved character named by [VOICE: ...], inherited until the next voice marker. */
+  speakerName?: string;
+  /** Active delivery override from [STYLE: ...], inherited until replaced or the next character. */
+  styleDirection?: string;
 }
 
 export interface VoiceoverPauseSegment extends SourceRange {
@@ -89,13 +91,11 @@ function parseDirective(
   const trimmed = raw.trim();
   const match = /^([a-z][a-z0-9_-]*)\s*:\s*([\s\S]*)$/i.exec(trimmed);
   const label = match?.[1]?.toLowerCase();
-  // STYLE is an alias for VOICE: both set the sustained delivery metadata
-  // applied to following speech until the next style marker or reset.
-  const normalizedLabel = label === 'style' ? 'voice' : label;
+  // VOICE selects a saved character; STYLE controls only that character's delivery.
   const value = match ? match[2].trim() : trimmed;
-  const known: VoiceoverDirectiveKind[] = ['sfx', 'music', 'silence', 'voice'];
-  const directive: VoiceoverDirectiveKind = normalizedLabel && known.includes(normalizedLabel as VoiceoverDirectiveKind)
-    ? normalizedLabel as VoiceoverDirectiveKind
+  const known: VoiceoverDirectiveKind[] = ['sfx', 'music', 'silence', 'voice', 'style'];
+  const directive: VoiceoverDirectiveKind = label && known.includes(label as VoiceoverDirectiveKind)
+    ? label as VoiceoverDirectiveKind
     : 'unknown';
   const durationMs = directive === 'silence' ? parseDurationMs(value) : undefined;
   return {
@@ -112,7 +112,7 @@ function parseDirective(
 
 /**
  * Supported inline syntax:
- * - [SFX: ...], [MUSIC: ...], [SILENCE: ...], [VOICE: ...], [STYLE: ...] (never spoken)
+ * - [SFX: ...], [MUSIC: ...], [SILENCE: ...], [VOICE: saved character name], [STYLE: delivery] (never spoken)
  * - Gemini inline vocal tags such as <gasp>, <sigh>, <pant>, <throat-clearing> (kept in transcript)
  * - --- (1.2 seconds of silence)
  * - ... (0.6 seconds of breath/hesitation)
@@ -124,7 +124,8 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
   const lineAt = createSourceLineLookup(source);
   const tokenPattern = /\[([^\]\r\n]*)\]|---|\.\.\.|(?<!\*)\*([^*\r\n]+)\*(?!\*)|(?<![A-Za-z0-9])_([^_\r\n]+)_(?![A-Za-z0-9])/g;
   let cursor = 0;
-  let activeVoiceDirection = '';
+  let activeSpeakerName = '';
+  let activeStyleDirection = '';
 
   const addSpeech = (text: string, start: number, end: number, delivery: 'default' | 'soft') => {
     // Keep physical source lines separate so the parsed timeline can show the
@@ -140,7 +141,8 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
         kind: 'speech',
         text: clean,
         delivery,
-        ...(activeVoiceDirection ? { voiceDirection: activeVoiceDirection } : {}),
+        ...(activeSpeakerName ? { speakerName: activeSpeakerName } : {}),
+        ...(activeStyleDirection ? { styleDirection: activeStyleDirection } : {}),
         sourceStart,
         sourceEnd: Math.min(end, sourceEnd),
         sourceLine: lineAt(sourceStart),
@@ -158,7 +160,13 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
     if (token.startsWith('[')) {
       const directive = parseDirective(match[1] ?? '', index, end, lineAt);
       segments.push(directive);
-      if (directive.directive === 'voice') activeVoiceDirection = directive.value.trim();
+      if (directive.directive === 'voice') {
+        activeSpeakerName = directive.value.trim();
+        // Character-specific delivery overrides must not leak into the next speaker.
+        activeStyleDirection = '';
+      } else if (directive.directive === 'style') {
+        activeStyleDirection = directive.value.trim();
+      }
     } else if (token === '---') {
       segments.push({
         kind: 'pause',
@@ -201,4 +209,25 @@ export function parseVoiceoverScript(source: string): ParsedVoiceoverScript {
   );
 
   return { segments, spokenText, wordCount };
+}
+
+/** Return distinct explicit [VOICE: ...] character names in first-use order. */
+export function getVoiceoverSpeakerNames(parsed: ParsedVoiceoverScript): string[] {
+  const names = new Map<string, string>();
+  for (const segment of parsed.segments) {
+    if (segment.kind !== 'speech' || !segment.speakerName?.trim()) continue;
+    const name = segment.speakerName.trim();
+    const normalized = name.toLowerCase();
+    if (!names.has(normalized)) names.set(normalized, name);
+  }
+  return Array.from(names.values());
+}
+
+/** Character profile matching is case-insensitive and ignores surrounding spaces. */
+export function findMissingVoiceProfiles(
+  parsed: ParsedVoiceoverScript,
+  savedProfileNames: string[],
+): string[] {
+  const saved = new Set(savedProfileNames.map(name => name.trim().toLowerCase()).filter(Boolean));
+  return getVoiceoverSpeakerNames(parsed).filter(name => !saved.has(name.trim().toLowerCase()));
 }
