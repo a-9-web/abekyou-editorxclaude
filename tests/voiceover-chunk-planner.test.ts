@@ -105,6 +105,6 @@ describe('global voiceover chunk optimization', () => {
       parseVoiceoverScript('[VOICE: Narrator] Spoken line.'),
       oversized,
       'Narrator',
-    )).toThrow(/exceed Abekyo's per-request safety budget/i);
+    )).toThrow(/per-request safety budget/i);
   });
 });

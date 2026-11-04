@@ -160,7 +160,7 @@ interface TurnMetrics {
 function metricsFor(turn: VoiceoverDialogueTurn): TurnMetrics {
   // Two spaces per turn conservatively cover the text/style separator and
   // the separator added when Gemini turns are joined into one request.
-  const text = turn.text + ' ' + turn.style + ' ';
+  const text = turn.text + ' ' + turn.style + ' ' + turn.speaker + ' ';
   let ascii = 0;
   let nonAscii = 0;
   for (const character of Array.from(text)) {
@@ -168,7 +168,7 @@ function metricsFor(turn: VoiceoverDialogueTurn): TurnMetrics {
     else nonAscii++;
   }
   return {
-    characters: Array.from(turn.text).length + Array.from(turn.style).length,
+    characters: Array.from(turn.text).length + Array.from(turn.style).length + Array.from(turn.speaker).length,
     ascii,
     nonAscii,
   };
