@@ -137,6 +137,6 @@ describe('Gemini multi-speaker Interactions request', () => {
       'gemini-3.8-flash-tts',
       [{ speaker: 'C', text: 'Not configured' }],
       [{ speaker: 'A', voice: 'Charon' }],
-    )).toThrow(/configured speaker/i);
+    )).toThrow(/not configured in this Gemini request/i);
   });
 });
