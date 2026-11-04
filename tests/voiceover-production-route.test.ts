@@ -257,8 +257,14 @@ describe('full-script Gemini voiceover production API', () => {
     }), { status: 429 });
 
     provider
-      .mockResolvedValueOnce(new Response(JSON.stringify(interactionAudio(wave())), { status: 200 }))
-      .mockResolvedValueOnce(quotaResponse());
+      .mockImplementationOnce(async () => {
+        fakeNow += 20_500;
+        return new Response(JSON.stringify(interactionAudio(wave())), { status: 200 });
+      })
+      .mockImplementationOnce(async () => {
+        fakeNow += 20_500;
+        return quotaResponse();
+      });
 
     const firstAttempt = await call(input);
     expect(firstAttempt.status).toBe(429);
@@ -279,8 +285,14 @@ describe('full-script Gemini voiceover production API', () => {
     // is already persisted and must not be requested a second time.
     fakeNow += 60_000;
     provider
-      .mockResolvedValueOnce(new Response(JSON.stringify(interactionAudio(wave())), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify(interactionAudio(wave())), { status: 200 }));
+      .mockImplementationOnce(async () => {
+        fakeNow += 20_500;
+        return new Response(JSON.stringify(interactionAudio(wave())), { status: 200 });
+      })
+      .mockImplementationOnce(async () => {
+        fakeNow += 20_500;
+        return new Response(JSON.stringify(interactionAudio(wave())), { status: 200 });
+      });
 
     const resumed = await call({ ...input, jobId: failed.resumeJobId });
     expect(resumed.status).toBe(200);
