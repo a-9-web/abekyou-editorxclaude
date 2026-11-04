@@ -48,6 +48,71 @@ export function speechRequestFromParts(
   };
 }
 
+
+export interface GeminiDialogueTurnInput {
+  speaker: string;
+  text: string;
+  style?: string;
+}
+
+export interface GeminiDialogueSpeakerInput {
+  speaker: string;
+  voice: string;
+}
+
+/**
+ * Builds one Gemini 3.8 TTS request for a planner-approved chunk.
+ * Gemini supports at most two configured prebuilt voices in one request.
+ * The optional conversational mode is intentionally omitted because the
+ * Interactions REST endpoint recently rejected that field for TTS requests.
+ */
+export function speechRequestFromDialogueTurns(
+  model: GeminiVoiceModel,
+  turns: GeminiDialogueTurnInput[],
+  speakers: GeminiDialogueSpeakerInput[],
+) {
+  if (!GEMINI_VOICE_MODELS.includes(model)) throw new Error('Unsupported Gemini TTS model.');
+  if (!turns.length) throw new Error('Gemini TTS requires at least one dialogue turn.');
+  if (speakers.length < 1 || speakers.length > 2) {
+    throw new Error('Gemini multi-speaker requests require one or two saved voices.');
+  }
+
+  const speakerKeys = new Set<string>();
+  for (const speaker of speakers) {
+    const key = speaker.speaker.trim().toLocaleLowerCase();
+    if (!key || speakerKeys.has(key)) throw new Error('Gemini speaker names must be non-empty and unique.');
+    speakerKeys.add(key);
+  }
+  const multiSpeaker = speakers.length === 2;
+  const content = turns.map(turn => {
+    const speakerKey = turn.speaker.trim().toLocaleLowerCase();
+    if (!speakerKeys.has(speakerKey)) {
+      throw new Error('A dialogue turn references a speaker that is not configured in this Gemini request.');
+    }
+    const metadata = {
+      type: 'speech_metadata',
+      ...(multiSpeaker ? { speaker: turn.speaker } : {}),
+      ...(turn.style?.trim() ? { style: turn.style.trim() } : {}),
+    };
+    return {
+      type: 'text',
+      text: turn.text,
+      ...(multiSpeaker || turn.style?.trim() ? { annotations: [metadata] } : {}),
+    };
+  });
+
+  return {
+    model,
+    input: [{ type: 'user_input', content }],
+    response_format: { type: 'audio' },
+    generation_config: {
+      speech_config: multiSpeaker
+        ? { speakers: speakers.map(speaker => ({ speaker: speaker.speaker, voice: speaker.voice })) }
+        : [{ voice: speakers[0].voice }],
+    },
+  };
+}
+
 /**
  * Interactions REST can return one or more audio blocks in model_output steps.
  * Keep their original order so multi-turn narration is not truncated to the last

@@ -75,3 +75,68 @@ describe('Gemini 3.8 Flash TTS Interactions protocol', () => {
     })).toBeNull();
   });
 });
+
+
+describe('Gemini multi-speaker Interactions request', () => {
+  it('sends two configured saved voices and a speaker annotation on every dialogue turn', () => {
+    const request = speechRequestFromDialogueTurns(
+      'gemini-3.8-flash-tts',
+      [
+        { speaker: 'Narrator', text: 'The room was quiet.', style: 'warm, restrained' },
+        { speaker: 'Voicemail', text: 'Please leave a message.', style: 'filtered, distant' },
+        { speaker: 'Narrator', text: 'He listened again.', style: 'warm, restrained' },
+      ],
+      [
+        { speaker: 'Narrator', voice: 'Charon' },
+        { speaker: 'Voicemail', voice: 'Kore' },
+      ],
+    );
+
+    expect(request.generation_config.speech_config).toEqual({
+      speakers: [
+        { speaker: 'Narrator', voice: 'Charon' },
+        { speaker: 'Voicemail', voice: 'Kore' },
+      ],
+    });
+    expect(request.input[0].content.map(turn => turn.annotations?.[0])).toEqual([
+      { type: 'speech_metadata', speaker: 'Narrator', style: 'warm, restrained' },
+      { type: 'speech_metadata', speaker: 'Voicemail', style: 'filtered, distant' },
+      { type: 'speech_metadata', speaker: 'Narrator', style: 'warm, restrained' },
+    ]);
+    expect(request.generation_config.speech_config).not.toHaveProperty('mode');
+  });
+
+  it('uses the existing single-speaker request form for a one-profile chunk', () => {
+    const request = speechRequestFromDialogueTurns(
+      'gemini-3.8-flash-lite-tts',
+      [{ speaker: 'Narrator', text: 'The end.', style: 'soft' }],
+      [{ speaker: 'Narrator', voice: 'Charon' }],
+    );
+    expect(request.generation_config.speech_config).toEqual([{ voice: 'Charon' }]);
+    expect(request.input[0].content[0].annotations).toEqual([
+      { type: 'speech_metadata', style: 'soft' },
+    ]);
+  });
+
+  it('refuses requests with more than two speakers or a turn not in the speaker map', () => {
+    expect(() => speechRequestFromDialogueTurns(
+      'gemini-3.8-flash-tts',
+      [
+        { speaker: 'A', text: 'One' },
+        { speaker: 'B', text: 'Two' },
+        { speaker: 'C', text: 'Three' },
+      ],
+      [
+        { speaker: 'A', voice: 'Charon' },
+        { speaker: 'B', voice: 'Kore' },
+        { speaker: 'C', voice: 'Puck' },
+      ],
+    )).toThrow(/one or two saved voices/i);
+
+    expect(() => speechRequestFromDialogueTurns(
+      'gemini-3.8-flash-tts',
+      [{ speaker: 'C', text: 'Not configured' }],
+      [{ speaker: 'A', voice: 'Charon' }],
+    )).toThrow(/configured speaker/i);
+  });
+});

@@ -4,16 +4,17 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   parseVoiceoverScript,
-  getVoiceoverSpeakerNames,
-  findMissingVoiceProfiles,
   type VoiceoverScriptSegment,
 } from '@/lib/studio/voiceover-script';
+import {
+  planVoiceoverChunks,
+  type VoiceoverCharacterProfile,
+} from '@/lib/studio/voiceover-chunk-planner';
 import {
   GEMINI_PREBUILT_VOICES,
   type GeminiPrebuiltVoice,
   type GeminiVoiceModel,
 } from '@/lib/studio/gemini-voice-constants';
-import { preflightGeminiVoiceover } from '@/lib/studio/voiceover-single-request';
 
 type GeminiModel = GeminiVoiceModel;
 type GeminiVoice = GeminiPrebuiltVoice;
@@ -112,6 +113,7 @@ export default function VoiceoverPage() {
   const [productionDuration, setProductionDuration] = useState<number | null>(null);
   const [productionStatus, setProductionStatus] = useState('');
   const [productionError, setProductionError] = useState('');
+  const [productionJobId, setProductionJobId] = useState<string | null>(null);
 
   useEffect(() => {
     const loaded = readProfiles();
@@ -135,37 +137,36 @@ export default function VoiceoverPage() {
     }
   }, [script]);
 
-  const requestPreflight = useMemo(() =>
-    parsed.result ? preflightGeminiVoiceover(parsed.result, style) : null,
-  [parsed.result, style]);
-
-  const speakerNames = useMemo(
-    () => parsed.result ? getVoiceoverSpeakerNames(parsed.result) : [],
-    [parsed.result],
-  );
-  const missingSpeakerNames = useMemo(
-    () => parsed.result
-      ? findMissingVoiceProfiles(parsed.result, profiles.map(profile => profile.name))
-      : [],
-    [parsed.result, profiles],
-  );
-  const multiSpeakerUnsupported = speakerNames.length > 1;
   const selectedProfileName = profiles.find(profile => profile.id === activeProfileId)?.name || '';
-  const singleSpeakerSelectionMismatch = speakerNames.length === 1 &&
-    selectedProfileName.trim().toLowerCase() !== speakerNames[0].trim().toLowerCase();
-  const characterValidationMessage = missingSpeakerNames.length
-    ? 'Missing saved character voice: ' + missingSpeakerNames.join(', ') +
-      '. Add a saved character with the exact name, or correct the [VOICE: ...] tag.'
-    : multiSpeakerUnsupported
-      ? 'This script uses ' + speakerNames.length + ' characters (' + speakerNames.join(', ') +
-        '). Multi-character audio is not enabled in this build yet, so Abekyo has stopped before sending a request.'
-      : singleSpeakerSelectionMismatch
-        ? 'Select the saved character "' + speakerNames[0] +
-          '" in the Character voice panel before generating.'
-        : '';
+  const profilesForPlanning = useMemo<VoiceoverCharacterProfile[]>(
+    () => profiles.map(profile => ({
+      name: profile.name,
+      model: profile.model,
+      voice: profile.voice,
+      style: profile.style,
+    })),
+    [profiles],
+  );
+  const requestPlanState = useMemo(() => {
+    if (!parsed.result || !profilesLoaded) return null;
+    try {
+      return {
+        plan: planVoiceoverChunks(parsed.result, profilesForPlanning, selectedProfileName),
+        error: '',
+      };
+    } catch (err) {
+      return {
+        plan: null,
+        error: err instanceof Error ? err.message : 'Could not optimize the voiceover chunks.',
+      };
+    }
+  }, [parsed.result, profilesForPlanning, selectedProfileName, profilesLoaded]);
+  const chunkPlan = requestPlanState?.plan ?? null;
+  const characterValidationMessage = requestPlanState?.error ?? '';
 
   const loadProfileIntoEditor = (profile: VoiceProfile) => {
     setActiveProfileId(profile.id);
+    setProductionJobId(null);
     setProfileName(profile.name);
     setModel(profile.model);
     setVoice(profile.voice);
@@ -204,6 +205,7 @@ export default function VoiceoverPage() {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       setProfiles(next);
+      setProductionJobId(null);
       setActiveProfileId(nextProfile.id);
       setProfileMode('view');
       setProductionUrl('');
@@ -299,13 +301,15 @@ export default function VoiceoverPage() {
       setProductionStatus('');
       return;
     }
-    if (!requestPreflight?.withinSafeLimit) {
-      setProductionError(requestPreflight?.reason || 'This script exceeds the safe one-request input budget.');
+    if (!chunkPlan) {
+      setProductionError(characterValidationMessage || 'Abekyo could not create a valid ordered chunk plan.');
       return;
     }
+    const jobId = productionJobId || crypto.randomUUID();
+    setProductionJobId(jobId);
     setProductionBusy(true);
     setProductionError('');
-    setProductionStatus('Checking character profiles and preparing the narration request…');
+    setProductionStatus('Abekyo optimized the script into ' + chunkPlan.chunks.length + ' ordered Gemini request(s). Preparing audio…');
     setProductionUrl('');
     setProductionDuration(null);
     try {
@@ -314,24 +318,38 @@ export default function VoiceoverPage() {
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           script, style, voice, model,
-          savedProfileNames: profiles.map(profile => profile.name),
+          voiceProfiles: profilesForPlanning,
           selectedProfileName,
+          jobId,
         }),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || typeof payload.url !== 'string' ||
           typeof payload.durationSeconds !== 'number') {
+        if (typeof payload.resumeJobId === 'string') setProductionJobId(payload.resumeJobId);
+        const completed = Number.isInteger(payload.completedChunks) ? Number(payload.completedChunks) : 0;
+        const total = Number.isInteger(payload.chunkCount) ? Number(payload.chunkCount) : chunkPlan.chunks.length;
+        if (completed > 0) {
+          setProductionStatus(completed + ' of ' + total + ' audio chunks are saved. Retry generation to resume without regenerating those chunks.');
+        }
         throw new Error(typeof payload.error === 'string'
           ? payload.error : 'Gemini could not generate this voiceover.');
       }
+      setProductionJobId(null);
       setProductionUrl(payload.url);
       setProductionDuration(payload.durationSeconds);
-      setProductionStatus(Number(payload.providerAttempts) > 1
-        ? 'Full script generated successfully after ' + payload.providerAttempts + ' account attempts. One complete narration WAV was saved.'
-        : 'Full script generated successfully in one Gemini TTS request.');
+      const reused = Number(payload.chunksReused) || 0;
+      setProductionStatus(
+        'Voiceover assembled successfully from ' + payload.speechRequests +
+        ' minimum ordered Gemini request(s).' +
+        (reused ? ' Resumed using ' + reused + ' previously generated chunk(s).' : '') +
+        ' One complete WAV was saved.',
+      );
     } catch (err) {
       setProductionError(err instanceof Error ? err.message : 'Voiceover generation failed.');
-      setProductionStatus('');
+      setProductionStatus(current => current.includes('audio chunks are saved')
+        ? current
+        : 'Generation stopped. The job ID is retained; retry to reuse any chunks already saved.');
     } finally {
       setProductionBusy(false);
     }
@@ -369,7 +387,6 @@ export default function VoiceoverPage() {
 
   const speechWords = parsed.result?.wordCount ?? 0;
   const segmentCount = parsed.result?.segments.length ?? 0;
-  const preflightReady = Boolean(requestPreflight?.withinSafeLimit);
   const profileEditable = profileMode !== 'view';
   const durationLabel = productionDuration === null ? '' :
     Math.floor(productionDuration / 60) + ':' + String(Math.floor(productionDuration % 60)).padStart(2, '0');
@@ -404,7 +421,7 @@ export default function VoiceoverPage() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-white">01 · Script</h2>
-                <p className="mt-1 text-xs text-slate-500">The complete narration is sent once. Style changes become speech metadata turns; pauses become inline Gemini pause tags.</p>
+                <p className="mt-1 text-xs text-slate-500">Abekyo finds the minimum number of consecutive Gemini requests with at most two saved character voices per request, then assembles the WAV in script order.</p>
               </div>
               <button type="button" onClick={() => {
                 setScript(SAMPLE_SCRIPT);
@@ -412,6 +429,7 @@ export default function VoiceoverPage() {
                 setProductionDuration(null);
                 setProductionStatus('');
                 setProductionError('');
+                setProductionJobId(null);
               }}
                 className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/[0.06]">
                 Load example
@@ -426,6 +444,7 @@ export default function VoiceoverPage() {
                 setProductionDuration(null);
                 setProductionStatus('');
                 setProductionError('');
+                setProductionJobId(null);
               }}
               spellCheck
               className="studio-step-input min-h-[330px] w-full resize-y px-4 py-4 font-mono text-[13px] leading-7 text-slate-200"
@@ -439,20 +458,32 @@ export default function VoiceoverPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-sm font-semibold text-white">Generate the full script</p>
-                  <p className="mt-1 text-xs leading-5 text-slate-400">One complete narration request. Style changes and pauses stay inside the same request.</p>
+                  <p className="mt-1 text-xs leading-5 text-slate-400">Automatically optimizes every dialogue boundary, keeps each request to one or two saved character voices, and preserves the script order.</p>
                 </div>
                 <button type="button" onClick={() => void generateVoiceover()}
-                  disabled={productionBusy || busy || !profilesLoaded || !speechWords || !!parsed.error || !preflightReady || !!characterValidationMessage}
+                  disabled={productionBusy || busy || !profilesLoaded || profileMode !== 'view' || !speechWords || !!parsed.error || !chunkPlan || !!characterValidationMessage}
                   className="liquid-btn-primary px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
-                  {productionBusy ? 'Generating voiceover…' : 'Generate one-run voiceover'}
+                  {productionBusy ? 'Generating optimized voiceover…' : 'Generate optimized voiceover'}
                 </button>
               </div>
-              {requestPreflight && (
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-black/10 px-3 py-2">
-                  <span className="text-xs font-medium text-slate-200">{multiSpeakerUnsupported ? 'Multiple character voices detected' : '1 Gemini TTS request expected'}</span>
-                  <span className="text-[11px] text-slate-400">
-                    ~{requestPreflight.estimatedTokens.toLocaleString()} estimated input tokens / 7,000 Abekyo safety budget
-                  </span>
+              {chunkPlan && (
+                <div className="mt-3 rounded-lg border border-white/10 bg-black/10 px-3 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-200">
+                      Optimized minimum: {chunkPlan.chunks.length} Gemini request{chunkPlan.chunks.length === 1 ? '' : 's'}
+                    </span>
+                    <span className="text-[11px] text-slate-400">
+                      Largest chunk: ~{chunkPlan.maxChunkEstimatedTokens.toLocaleString()} / 7,000 estimated tokens
+                    </span>
+                  </div>
+                  <div className="mt-2 space-y-1.5">
+                    {chunkPlan.chunks.map(chunk => (
+                      <div key={chunk.index} className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                        <span>Chunk {chunk.index}: {chunk.speakers.map(speaker => speaker.speaker).join(' + ')}</span>
+                        <span>{chunk.turns.length} dialogue turns · {chunk.model.replace('gemini-3.8-', '').replace('-tts', '')}</span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
               {characterValidationMessage && (
@@ -460,11 +491,7 @@ export default function VoiceoverPage() {
                   {characterValidationMessage}
                 </p>
               )}
-              {!preflightReady && requestPreflight?.reason && (
-                <p role="alert" className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] p-3 text-xs text-amber-200">
-                  {requestPreflight.reason} Abekyo will not split it silently or spend multiple requests.
-                </p>
-              )}
+
               {productionStatus && <p role="status" className="mt-3 text-xs text-slate-300">{productionStatus}</p>}
               {productionError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/[0.06] p-3 text-xs text-rose-200">{productionError}</p>}
               {productionUrl && <div className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] p-3">

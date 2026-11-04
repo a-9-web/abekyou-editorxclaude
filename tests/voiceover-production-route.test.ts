@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
-import { readFile, unlink } from 'node:fs/promises';
+import { readFile, rm, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { POST } from '@/app/api/voiceover/production/route';
 import { POST as sceneProductionPOST } from '@/app/api/studio/voice-gemini-production/route';
@@ -136,7 +136,7 @@ describe('full-script Gemini voiceover production API', () => {
     await unlink(path.join(process.cwd(), 'public', body.url.slice(1))).catch(() => {});
   }, 15_000);
 
-  it('keeps a 500–1,000 word narration inside one provider request', async () => {
+  it('keeps a 500–1,000 word narration in one optimized request while preserving every split turn', async () => {
     const audio = wave();
     provider.mockResolvedValueOnce(new Response(JSON.stringify(interactionAudio(audio)), { status: 200 }));
     const script = ('Long narration sentence. ').repeat(180);
@@ -147,11 +147,11 @@ describe('full-script Gemini voiceover production API', () => {
     const body = await response.json();
     expect(body.wordCount).toBeGreaterThan(500);
     expect(body.speechRequests).toBe(1);
-    expect(body.speechParts).toBe(1);
+    expect(body.speechParts).toBeGreaterThan(1);
     expect(body.providerAttempts).toBe(1);
     expect(provider).toHaveBeenCalledTimes(1);
     const requestBody = JSON.parse(provider.mock.calls[0][1].body);
-    expect(requestBody.input[0].content[0].text).toBe(script.trim());
+    expect(requestBody.input[0].content.map((turn: { text: string }) => turn.text).join(' ')).toBe(script.trim());
     expect(requestBody.input[0].content[0].annotations[0].style).toContain(style.trim());
     await unlink(path.join(process.cwd(), 'public', body.url.slice(1))).catch(() => {});
   }, 15_000);
@@ -191,19 +191,38 @@ describe('full-script Gemini voiceover production API', () => {
     expect(provider).not.toHaveBeenCalled();
   });
 
-  it('blocks multiple saved speakers rather than synthesizing them all with one voice', async () => {
+  it('generates a two-character dialogue chunk with both saved voices and ordered speaker annotations', async () => {
+    const audio = wave();
+    provider.mockResolvedValueOnce(new Response(JSON.stringify(interactionAudio(audio)), { status: 200 }));
     const response = await call({
-      script: '[VOICE: Narrator] Hello. [VOICE: Friend] Hi.',
-      style: 'Warm narrator',
-      voice: 'Charon',
-      model: 'gemini-3.8-flash-tts',
-      savedProfileNames: ['Narrator', 'Friend'],
+      script: '[VOICE: Narrator] Hello. [VOICE: Friend] Hi. [VOICE: Narrator] Let us go.',
+      voiceProfiles: [
+        { name: 'Narrator', model: 'gemini-3.8-flash-tts', voice: 'Charon', style: 'Warm narrator' },
+        { name: 'Friend', model: 'gemini-3.8-flash-tts', voice: 'Kore', style: 'Bright, friendly voice' },
+      ],
       selectedProfileName: 'Narrator',
+      jobId: 'b5f3e8f1-94fc-4b3c-8d31-6c14c04dc351',
     });
-    expect(response.status).toBe(409);
-    expect((await response.json()).code).toBe('MULTI_SPEAKER_NOT_ENABLED');
-    expect(provider).not.toHaveBeenCalled();
-  });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.speechRequests).toBe(1);
+    expect(body.chunkPlan[0].speakers).toEqual(['Narrator', 'Friend']);
+    const requestBody = JSON.parse(provider.mock.calls[0][1].body);
+    expect(requestBody.generation_config.speech_config).toEqual({
+      speakers: [
+        { speaker: 'Narrator', voice: 'Charon' },
+        { speaker: 'Friend', voice: 'Kore' },
+      ],
+    });
+    expect(requestBody.input[0].content.map((turn: { annotations: Array<{ speaker: string }> }) =>
+      turn.annotations[0].speaker,
+    )).toEqual(['Narrator', 'Friend', 'Narrator']);
+    expect(requestBody.generation_config.speech_config).not.toHaveProperty('mode');
+    await unlink(path.join(process.cwd(), 'public', body.url.slice(1))).catch(() => {});
+    await rm(path.join(process.cwd(), '.studio-private', 'voiceover-jobs', body.resumeJobId), {
+      recursive: true, force: true,
+    }).catch(() => {});
+  }, 15_000);
 
   it('rejects a script without spoken narration without contacting Gemini', async () => {
     const response = await call({ script: '[SFX: thunder]', style: '', voice: 'Charon' });
@@ -215,11 +234,15 @@ describe('full-script Gemini voiceover production API', () => {
     expect(response.status).toBe(403);
     expect(provider).not.toHaveBeenCalled();
   });
-  it('blocks oversized scripts locally instead of silently sending extra requests', async () => {
-    const script = ('A very long documentary narration sentence. ').repeat(1_000);
-    const response = await call({ script, style: 'Warm narrator', voice: 'Charon', model: 'gemini-3.8-flash-tts' });
+  it('blocks an indivisible turn whose saved voice style alone exceeds the per-request safety budget', async () => {
+    const response = await call({
+      script: 'A short spoken line.',
+      style: 'x'.repeat(30_000),
+      voice: 'Charon',
+      model: 'gemini-3.8-flash-tts',
+    });
     expect(response.status).toBe(413);
-    expect((await response.json()).code).toBe('SINGLE_REQUEST_LIMIT_EXCEEDED');
+    expect((await response.json()).code).toBe('UNSPLITTABLE_DIALOGUE_TURN');
     expect(provider).not.toHaveBeenCalled();
   });
   it('reports structured quota cooldowns for the single complete request', async () => {

@@ -1,21 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   GEMINI_VOICE_MODELS,
   GEMINI_PREBUILT_VOICES,
-  speechRequestFromParts,
+  speechRequestFromDialogueTurns,
   extractGeminiWavs,
   type GeminiVoiceModel,
 } from '@/lib/studio/gemini-voice';
-import { parseVoiceoverScript, findMissingVoiceProfiles, getVoiceoverSpeakerNames } from '@/lib/studio/voiceover-script';
-import { preflightGeminiVoiceover } from '@/lib/studio/voiceover-single-request';
+import {
+  parseVoiceoverScript,
+  findMissingVoiceProfiles,
+} from '@/lib/studio/voiceover-script';
+import {
+  planVoiceoverChunks,
+  type VoiceoverCharacterProfile,
+  type VoiceoverPlannedChunk,
+} from '@/lib/studio/voiceover-chunk-planner';
 import { assembleVoiceoverWav } from '@/lib/studio/voiceover-production';
-import { runGeminiKeyPool, type GeminiPoolResult } from '@/lib/studio/gemini-key-vault';
+import { runGeminiKeyPool, GEMINI_KEY_INTERVAL_MS, type GeminiPoolResult } from '@/lib/studio/gemini-key-vault';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
+
+interface StoredVoiceoverJob {
+  version: 1;
+  fingerprint: string;
+  chunkCount: number;
+  completed: boolean;
+  durationSeconds?: number;
+  size?: number;
+}
 
 function quotaError(pooled: GeminiPoolResult, model: string) {
   const diagnostic = pooled.diagnostic;
@@ -46,6 +62,90 @@ function quotaError(pooled: GeminiPoolResult, model: string) {
   };
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function validProfileList(value: unknown): value is VoiceoverCharacterProfile[] {
+  if (!Array.isArray(value) || value.length < 1 || value.length > 30) return false;
+  return value.every(item =>
+    isRecord(item) &&
+    typeof item.name === 'string' && item.name.trim().length > 0 && item.name.trim().length <= 60 &&
+    typeof item.style === 'string' &&
+    typeof item.model === 'string' && GEMINI_VOICE_MODELS.includes(item.model as GeminiVoiceModel) &&
+    typeof item.voice === 'string' && GEMINI_PREBUILT_VOICES.includes(item.voice as typeof GEMINI_PREBUILT_VOICES[number]),
+  );
+}
+
+function chunkSummary(chunk: VoiceoverPlannedChunk) {
+  return {
+    index: chunk.index,
+    speakers: chunk.speakers.map(speaker => speaker.speaker),
+    model: chunk.model,
+    turns: chunk.turns.length,
+    estimatedTokens: chunk.estimatedTokens,
+    promptCharacters: chunk.promptCharacters,
+  };
+}
+
+async function writeJsonAtomically(filename: string, value: unknown) {
+  const temporary = filename + '.tmp';
+  await writeFile(temporary, JSON.stringify(value), 'utf8');
+  await rename(temporary, filename);
+}
+
+async function readValidWav(filename: string): Promise<Buffer | null> {
+  try {
+    const wav = await readFile(filename);
+    assembleVoiceoverWav([{ kind: 'audio', wav }]);
+    return wav;
+  } catch {
+    await rm(filename, { force: true }).catch(() => {});
+    return null;
+  }
+}
+
+function resumeDetails(jobId: string, completedChunks: number, chunkCount: number) {
+  return {
+    resumeJobId: jobId,
+    completedChunks,
+    chunkCount,
+    nextChunkIndex: Math.min(chunkCount, completedChunks + 1),
+  };
+}
+
+function successfulPayload(
+  url: string,
+  wav: Buffer,
+  durationSeconds: number,
+  wordCount: number,
+  plan: ReturnType<typeof planVoiceoverChunks>,
+  providerAttempts: number,
+  audioBlocks: number,
+  chunksReused: number,
+  jobId: string,
+) {
+  return {
+    url,
+    size: wav.length,
+    durationSeconds,
+    wordCount,
+    speechRequests: plan.chunks.length,
+    completedChunks: plan.chunks.length,
+    chunkCount: plan.chunks.length,
+    speechParts: plan.turnCount,
+    audioBlocks,
+    estimatedInputTokens: plan.totalEstimatedTokens,
+    maxChunkEstimatedInputTokens: plan.maxChunkEstimatedTokens,
+    providerAttempts,
+    chunksReused,
+    chunkPlan: plan.chunks.map(chunkSummary),
+    resumeJobId: jobId,
+    wordTimingStatus: 'unavailable',
+    provider: 'gemini',
+  };
+}
+
 export async function POST(request: NextRequest) {
   if (!['localhost', '127.0.0.1', '::1'].includes(request.nextUrl.hostname.toLowerCase())) {
     return NextResponse.json({ error: 'Voiceover generation is available on localhost only.' }, { status: 403 });
@@ -54,197 +154,341 @@ export async function POST(request: NextRequest) {
   let input: unknown;
   try { input = await request.json(); }
   catch { return NextResponse.json({ error: 'Invalid JSON.' }, { status: 400 }); }
-  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+  if (!isRecord(input)) {
     return NextResponse.json({ error: 'Expected a voiceover generation request.' }, { status: 400 });
   }
 
-  const raw = input as Record<string, unknown>;
+  const raw = input;
   const script = typeof raw.script === 'string' ? raw.script : '';
-  const style = typeof raw.style === 'string' ? raw.style.trim() : '';
-  const model = raw.model ?? 'gemini-3.8-flash-tts';
-  const voice = raw.voice ?? 'Charon';
-  if (!script.trim() ||
-      !GEMINI_VOICE_MODELS.some(item => item === model) ||
-      !GEMINI_PREBUILT_VOICES.some(item => item === voice)) {
-    return NextResponse.json({ error: 'Provide spoken narration and a supported Gemini voice/model.' }, { status: 400 });
+  const legacyStyle = typeof raw.style === 'string' ? raw.style.trim() : '';
+  const legacyModel = raw.model ?? 'gemini-3.8-flash-tts';
+  const legacyVoice = raw.voice ?? 'Charon';
+  if (!script.trim()) {
+    return NextResponse.json({ error: 'Provide spoken narration before generating a voiceover.' }, { status: 400 });
   }
 
   let parsed;
-  let preflight;
   try {
     parsed = parseVoiceoverScript(script);
-    preflight = preflightGeminiVoiceover(parsed, style);
   } catch (error) {
     return NextResponse.json({
       error: error instanceof Error ? error.message : 'Could not prepare the voiceover script.',
     }, { status: 400 });
   }
-  if (!parsed.wordCount || !preflight.parts.length) {
+  if (!parsed.wordCount) {
     return NextResponse.json({ error: 'Add some spoken narration before generating a voiceover.' }, { status: 400 });
   }
 
-  // Browser-saved profiles are sent by the client for server-side preflight too.
-  // The backend never assumes a [VOICE:] name exists just because a tag parsed.
-  const savedProfileNames = Array.isArray(raw.savedProfileNames)
-    ? raw.savedProfileNames.filter((name): name is string =>
-        typeof name === 'string' && name.trim().length > 0 && name.length <= 60,
-      ).slice(0, 30)
-    : [];
-  const missingProfiles = findMissingVoiceProfiles(parsed, savedProfileNames);
+  const selectedProfileName = typeof raw.selectedProfileName === 'string' && raw.selectedProfileName.trim()
+    ? raw.selectedProfileName.trim()
+    : '';
+
+  let profiles: VoiceoverCharacterProfile[];
+  if (Array.isArray(raw.voiceProfiles)) {
+    if (!validProfileList(raw.voiceProfiles)) {
+      return NextResponse.json({
+        error: 'Each saved character must include a name, supported Gemini model, supported voice, and text style.',
+        code: 'INVALID_VOICE_PROFILES',
+      }, { status: 400 });
+    }
+    profiles = raw.voiceProfiles.map(profile => ({
+      name: profile.name.trim(),
+      model: profile.model,
+      voice: profile.voice,
+      style: profile.style,
+    }));
+  } else {
+    // Backward compatibility for older single-profile clients. Multi-profile
+    // scripts require the actual saved voice assignments, not just profile names.
+    if (!GEMINI_VOICE_MODELS.includes(legacyModel as GeminiVoiceModel) ||
+        !GEMINI_PREBUILT_VOICES.includes(legacyVoice as typeof GEMINI_PREBUILT_VOICES[number])) {
+      return NextResponse.json({ error: 'Provide a supported Gemini voice and model.' }, { status: 400 });
+    }
+    const savedNames = Array.isArray(raw.savedProfileNames)
+      ? raw.savedProfileNames.filter((name): name is string =>
+          typeof name === 'string' && name.trim().length > 0 && name.trim().length <= 60,
+        )
+      : [];
+    const missing = findMissingVoiceProfiles(parsed, savedNames);
+    if (missing.length) {
+      return NextResponse.json({
+        error: 'Save a character voice profile for: ' + missing.join(', ') +
+          '. Alternatively, correct the character name in the [VOICE: ...] tag. No Gemini request was sent.',
+        code: 'MISSING_VOICE_PROFILES',
+        missingCharacters: missing,
+      }, { status: 422 });
+    }
+    const explicitNames = new Set<string>();
+    for (const segment of parsed.segments) {
+      if (segment.kind === 'speech' && segment.speakerName?.trim()) {
+        explicitNames.add(segment.speakerName.trim().toLocaleLowerCase());
+      }
+    }
+    if (explicitNames.size > 1) {
+      return NextResponse.json({
+        error: 'This client sent character names without their saved voice assignments. Refresh Abekyo and try again.',
+        code: 'VOICE_PROFILE_DATA_REQUIRED',
+      }, { status: 409 });
+    }
+    profiles = [{
+      name: selectedProfileName || savedNames[0] || 'Default',
+      model: legacyModel as GeminiVoiceModel,
+      voice: legacyVoice as typeof GEMINI_PREBUILT_VOICES[number],
+      style: legacyStyle,
+    }];
+  }
+
+  const selectedName = selectedProfileName || profiles[0]?.name || '';
+  const missingProfiles = findMissingVoiceProfiles(parsed, profiles.map(profile => profile.name));
   if (missingProfiles.length) {
     return NextResponse.json({
       error: 'Save a character voice profile for: ' + missingProfiles.join(', ') +
-        '. Alternatively, correct the character name in the [VOICE: ...] tag. No Gemini request was sent.',
+        '. Correct the [VOICE: ...] marker if the name is misspelled. No Gemini request was sent.',
       code: 'MISSING_VOICE_PROFILES',
       missingCharacters: missingProfiles,
     }, { status: 422 });
   }
 
-  const speakerNames = getVoiceoverSpeakerNames(parsed);
-  if (speakerNames.length > 1) {
-    return NextResponse.json({
-      error: 'This script uses multiple saved characters (' + speakerNames.join(', ') +
-        '), but multi-character synthesis is not enabled in this build. No Gemini request was sent.',
-      code: 'MULTI_SPEAKER_NOT_ENABLED',
-      speakerNames,
-    }, { status: 409 });
-  }
-  const selectedProfileName = typeof raw.selectedProfileName === 'string'
-    ? raw.selectedProfileName.trim()
-    : '';
-  if (speakerNames.length === 1 &&
-      selectedProfileName.toLowerCase() !== speakerNames[0].toLowerCase()) {
-    return NextResponse.json({
-      error: 'Select the saved character "' + speakerNames[0] +
-        '" in the Character voice panel before generating. This build can currently render one character voice per request.',
-      code: 'VOICE_PROFILE_SELECTION_MISMATCH',
-      character: speakerNames[0],
-    }, { status: 409 });
-  }
-  if (!preflight.withinSafeLimit) {
-    return NextResponse.json({
-      error: preflight.reason || 'This script exceeds the safe one-request input budget.',
-      code: 'SINGLE_REQUEST_LIMIT_EXCEEDED',
-      details: {
-        wordCount: parsed.wordCount,
-        estimatedInputTokens: preflight.estimatedTokens,
-        safeEstimatedTokenLimit: 7_000,
-        limitType: 'Abekyo conservative estimate; not a published Gemini TTS limit',
-        requestCount: 1,
-        promptCharacters: preflight.promptCharacters,
-      },
-    }, { status: 413 });
+  let plan: ReturnType<typeof planVoiceoverChunks>;
+  try {
+    plan = planVoiceoverChunks(parsed, profiles, selectedName);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Could not optimize the dialogue chunks.';
+    const code = error && typeof error === 'object' && 'code' in error
+      ? String((error as { code?: unknown }).code) : 'CHUNK_PLANNING_FAILED';
+    const status = code === 'MISSING_VOICE_PROFILE' || code === 'MISSING_DEFAULT_PROFILE'
+      ? 422
+      : code === 'UNSPLITTABLE_DIALOGUE_TURN' ? 413 : 400;
+    return NextResponse.json({ error: message, code }, { status });
   }
 
-  const modelId = model as GeminiVoiceModel;
-  const requestBody = speechRequestFromParts(modelId, preflight.parts, voice as string);
-  const requestId = randomUUID();
-  const directory = path.join(process.cwd(), 'public', 'uploads', 'audio');
-  const filename = 'gemini-voiceover-' + requestId + '.wav';
-  const destination = path.join(directory, filename);
-  const temporary = destination + '.tmp';
+  const suppliedJobId = typeof raw.jobId === 'string' && raw.jobId.length > 0;
+  const jobId = suppliedJobId ? raw.jobId as string : randomUUID();
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(jobId)) {
+    return NextResponse.json({ error: 'The voiceover resume identifier is invalid.', code: 'INVALID_JOB_ID' }, { status: 400 });
+  }
+
+  const audioDirectory = path.join(process.cwd(), 'public', 'uploads', 'audio');
+  const jobDirectory = path.join(process.cwd(), '.studio-private', 'voiceover-jobs', jobId);
+  const manifestPath = path.join(jobDirectory, 'manifest.json');
+  const finalFilename = 'gemini-voiceover-' + jobId + '.wav';
+  const finalPath = path.join(audioDirectory, finalFilename);
+  const fingerprint = createHash('sha256')
+    .update(JSON.stringify({ script, profiles, selectedName, plannerVersion: 1 }))
+    .digest('hex');
+  await mkdir(jobDirectory, { recursive: true });
+
+  let manifest: StoredVoiceoverJob;
+  try {
+    const existing = await readFile(manifestPath, 'utf8');
+    const parsedManifest: unknown = JSON.parse(existing);
+    if (!isRecord(parsedManifest) || parsedManifest.version !== 1 ||
+        typeof parsedManifest.fingerprint !== 'string' ||
+        typeof parsedManifest.chunkCount !== 'number' ||
+        typeof parsedManifest.completed !== 'boolean') {
+      return NextResponse.json({ error: 'The saved voiceover job state is damaged. Start a new generation job.', code: 'JOB_STATE_INVALID' }, { status: 409 });
+    }
+    if (parsedManifest.fingerprint !== fingerprint || parsedManifest.chunkCount !== plan.chunks.length) {
+      return NextResponse.json({
+        error: 'This resume ID belongs to a different script or saved voice setup. Start a new generation job.',
+        code: 'JOB_ID_MISMATCH',
+      }, { status: 409 });
+    }
+    manifest = parsedManifest as unknown as StoredVoiceoverJob;
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+      return NextResponse.json({ error: 'Could not read the saved voiceover job state.', code: 'JOB_STATE_READ_FAILED' }, { status: 500 });
+    }
+    manifest = { version: 1, fingerprint, chunkCount: plan.chunks.length, completed: false };
+    await writeJsonAtomically(manifestPath, manifest);
+  }
+
+  if (manifest.completed) {
+    const savedFinal = await readValidWav(finalPath);
+    if (savedFinal) {
+      const assembled = assembleVoiceoverWav([{ kind: 'audio', wav: savedFinal }]);
+      return NextResponse.json(successfulPayload(
+        '/uploads/audio/' + finalFilename,
+        savedFinal,
+        assembled.durationSeconds,
+        parsed.wordCount,
+        plan,
+        0,
+        0,
+        plan.chunks.length,
+        jobId,
+      ));
+    }
+    manifest.completed = false;
+    delete manifest.durationSeconds;
+    delete manifest.size;
+    await writeJsonAtomically(manifestPath, manifest);
+  }
+
+  const chunkFiles = plan.chunks.map(chunk =>
+    path.join(jobDirectory, 'chunk-' + String(chunk.index).padStart(4, '0') + '.wav'),
+  );
+  const savedChunkWavs: Buffer[] = new Array(plan.chunks.length);
+  let completedChunks = 0;
+  let chunksReused = 0;
+  let providerAttempts = 0;
+  let audioBlocks = 0;
+  let requestMade = false;
 
   try {
-    const pooled = await runGeminiKeyPool(async apiKey => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 240_000);
-      try {
-        return await fetch(
-          'https://generativelanguage.googleapis.com/v1beta/interactions',
-          {
+    for (let index = 0; index < plan.chunks.length; index++) {
+      const cached = await readValidWav(chunkFiles[index]);
+      if (cached) {
+        savedChunkWavs[index] = cached;
+        completedChunks++;
+        chunksReused++;
+        continue;
+      }
+
+      if (requestMade && process.env.NODE_ENV !== 'test') {
+        // Keep requests spaced at the existing conservative project/key cadence.
+        await new Promise(resolve => setTimeout(resolve, GEMINI_KEY_INTERVAL_MS));
+      }
+      const chunk = plan.chunks[index];
+      const requestBody = speechRequestFromDialogueTurns(
+        chunk.model,
+        chunk.turns.map(turn => ({
+          speaker: turn.speaker,
+          text: turn.text,
+          ...(turn.style ? { style: turn.style } : {}),
+        })),
+        chunk.speakers,
+      );
+
+      const pooled = await runGeminiKeyPool(async apiKey => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 240_000);
+        try {
+          return await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
             body: JSON.stringify(requestBody),
             signal: controller.signal,
-          },
-        );
-      } finally {
-        clearTimeout(timer);
-      }
-    }, modelId);
+          });
+        } finally {
+          clearTimeout(timer);
+        }
+      }, chunk.model);
+      requestMade = true;
+      providerAttempts += pooled.configured;
 
-    if (!pooled.response) {
-      if (pooled.configured === 0 && pooled.diagnostic &&
-          [401, 403].includes(pooled.diagnostic.statusCode)) {
+      if (!pooled.response) {
+        const progress = resumeDetails(jobId, completedChunks, plan.chunks.length);
+        if (pooled.configured === 0 && pooled.diagnostic &&
+            [401, 403].includes(pooled.diagnostic.statusCode)) {
+          return NextResponse.json({
+            error: 'All configured Gemini account keys were rejected. Check the keys and model access in the home-page vault.',
+            code: 'INVALID_GEMINI_KEYS',
+            details: {
+              model: chunk.model,
+              statusCode: pooled.diagnostic.statusCode,
+              providerStatus: pooled.diagnostic.providerStatus,
+              providerMessage: pooled.diagnostic.message,
+            },
+            ...progress,
+          }, { status: 502 });
+        }
+        if (pooled.configured === 0) {
+          return NextResponse.json({
+            error: 'Add a Gemini API key in the home-page vault or configure GEMINI_API_KEY.',
+            code: 'NO_GEMINI_KEYS',
+            ...progress,
+          }, { status: 503 });
+        }
+        const unavailable = quotaError(pooled, chunk.model);
+        return NextResponse.json({ ...unavailable, ...progress }, {
+          status: 429,
+          headers: { 'Retry-After': String(Math.max(1, Math.ceil(pooled.retryAfterMs / 1000))) },
+        });
+      }
+
+      if (!pooled.response.ok) {
+        const details = pooled.diagnostic ? {
+          model: chunk.model,
+          statusCode: pooled.diagnostic.statusCode,
+          providerStatus: pooled.diagnostic.providerStatus,
+          quotaKind: pooled.diagnostic.quotaKind,
+          quotaId: pooled.diagnostic.quotaId,
+          quotaMetric: pooled.diagnostic.quotaMetric,
+          providerMessage: pooled.diagnostic.message,
+        } : { model: chunk.model, statusCode: pooled.response.status };
         return NextResponse.json({
-          error: 'All configured Gemini account keys were rejected. Check the keys and model access in the home-page vault.',
-          code: 'INVALID_GEMINI_KEYS',
-          details: {
-            model: modelId,
-            statusCode: pooled.diagnostic.statusCode,
-            providerStatus: pooled.diagnostic.providerStatus,
-            providerMessage: pooled.diagnostic.message,
-          },
+          error: pooled.diagnostic?.message || 'Gemini could not generate this voiceover chunk.',
+          code: 'PROVIDER_FAILED',
+          details,
+          ...resumeDetails(jobId, completedChunks, plan.chunks.length),
         }, { status: 502 });
       }
-      if (pooled.configured === 0) {
+
+      const body: unknown = await pooled.response.json();
+      const wavBlocks = extractGeminiWavs(body);
+      if (!wavBlocks.length) {
         return NextResponse.json({
-          error: 'Add a Gemini API key in the home-page vault or configure GEMINI_API_KEY.',
-          code: 'NO_GEMINI_KEYS',
-        }, { status: 503 });
+          error: 'Gemini returned no valid audio for chunk ' + (index + 1) + '. Completed chunks have been saved for retry.',
+          code: 'INVALID_AUDIO',
+          ...resumeDetails(jobId, completedChunks, plan.chunks.length),
+        }, { status: 502 });
       }
-      const unavailable = quotaError(pooled, modelId);
-      const seconds = Math.max(1, Math.ceil(pooled.retryAfterMs / 1000));
-      return NextResponse.json(unavailable, {
-        status: 429,
-        headers: { 'Retry-After': String(seconds) },
-      });
+
+      const chunkWav = assembleVoiceoverWav(wavBlocks.map(wav => ({ kind: 'audio' as const, wav }))).wav;
+      const temporaryChunk = chunkFiles[index] + '.tmp';
+      await writeFile(temporaryChunk, chunkWav);
+      await rename(temporaryChunk, chunkFiles[index]);
+      savedChunkWavs[index] = chunkWav;
+      completedChunks++;
+      audioBlocks += wavBlocks.length;
     }
 
-    if (!pooled.response.ok) {
-      const details = pooled.diagnostic ? {
-        model: modelId,
-        statusCode: pooled.diagnostic.statusCode,
-        providerStatus: pooled.diagnostic.providerStatus,
-        quotaKind: pooled.diagnostic.quotaKind,
-        quotaId: pooled.diagnostic.quotaId,
-        quotaMetric: pooled.diagnostic.quotaMetric,
-        providerMessage: pooled.diagnostic.message,
-      } : { model: modelId, statusCode: pooled.response.status };
-      return NextResponse.json({
-        error: pooled.diagnostic?.message || 'Gemini could not generate this voiceover.',
-        code: 'PROVIDER_FAILED',
-        details,
-      }, { status: 502 });
-    }
+    const assembled = assembleVoiceoverWav(
+      savedChunkWavs.map(wav => ({ kind: 'audio' as const, wav })),
+    );
+    await mkdir(audioDirectory, { recursive: true });
+    const temporaryFinal = finalPath + '.tmp';
+    await writeFile(temporaryFinal, assembled.wav);
+    await rename(temporaryFinal, finalPath);
+    manifest.completed = true;
+    manifest.durationSeconds = assembled.durationSeconds;
+    manifest.size = assembled.wav.length;
+    await writeJsonAtomically(manifestPath, manifest);
 
-    const body: unknown = await pooled.response.json();
-    const wavBlocks = extractGeminiWavs(body);
-    if (!wavBlocks.length) {
-      return NextResponse.json({
-        error: 'Gemini returned no valid audio blocks. No file was saved.',
-        code: 'INVALID_AUDIO',
-      }, { status: 502 });
-    }
+    // The final WAV is durable. Keep the small manifest for idempotent retries,
+    // and remove duplicate intermediate audio to avoid doubling disk usage.
+    await Promise.all(chunkFiles.map(filename => rm(filename, { force: true })));
+    if (!suppliedJobId) await rm(jobDirectory, { recursive: true, force: true });
 
-    const assembled = assembleVoiceoverWav(wavBlocks.map(wav => ({ kind: 'audio' as const, wav })));
-    await mkdir(directory, { recursive: true });
-    await writeFile(temporary, assembled.wav);
-    await rename(temporary, destination);
-    return NextResponse.json({
-      url: '/uploads/audio/' + filename,
-      size: assembled.wav.length,
-      durationSeconds: assembled.durationSeconds,
-      wordCount: parsed.wordCount,
-      speechRequests: 1,
-      speechParts: preflight.parts.length,
-      audioBlocks: wavBlocks.length,
-      estimatedInputTokens: preflight.estimatedTokens,
-      providerAttempts: pooled.configured,
-      wordTimingStatus: 'unavailable',
-      provider: 'gemini',
-    });
+    return NextResponse.json(successfulPayload(
+      '/uploads/audio/' + finalFilename,
+      assembled.wav,
+      assembled.durationSeconds,
+      parsed.wordCount,
+      plan,
+      providerAttempts,
+      audioBlocks,
+      chunksReused,
+      jobId,
+    ));
   } catch (error) {
-    await rm(temporary, { force: true }).catch(() => {});
     const timeout = error instanceof Error && error.name === 'AbortError';
     console.warn('[voiceover/production] synthesis', timeout ? 'timed out' : 'failed');
     const message = timeout
-      ? 'Gemini voice generation timed out after four minutes.'
+      ? 'Gemini voice generation timed out. Completed chunks have been saved; retry to resume.'
       : error instanceof Error && /WAV|audio format|voiceover is too large/i.test(error.message)
         ? error.message
-        : 'Gemini could not finish the voiceover. No partial audio was generated.';
-    return NextResponse.json({ error: message, code: 'VOICEOVER_FAILED' }, { status: 502 });
+        : 'Gemini could not finish the voiceover. Completed chunks have been saved when available; retry to resume.';
+    return NextResponse.json({
+      error: message,
+      code: timeout ? 'VOICEOVER_TIMEOUT' : 'VOICEOVER_FAILED',
+      ...resumeDetails(jobId, completedChunks, plan.chunks.length),
+    }, { status: 502 });
   } finally {
-    await rm(temporary, { force: true }).catch(() => {});
+    await Promise.all([
+      ...chunkFiles.map(filename => rm(filename + '.tmp', { force: true }).catch(() => {})),
+      rm(finalPath + '.tmp', { force: true }).catch(() => {}),
+    ]);
   }
 }
