@@ -259,10 +259,7 @@ export default function VoiceoverPage() {
   };
 
   const deleteSelectedProfile = () => {
-    if (profileMode !== 'view' || profiles.length <= 1) {
-      setError('Keep at least one saved character as your default voice.');
-      return;
-    }
+    if (profileMode !== 'view') return;
     const selected = profiles.find(profile => profile.id === activeProfileId);
     if (!selected) return;
     if (!window.confirm('Delete the saved voice "' + selected.name + '"? This cannot be undone.')) return;
