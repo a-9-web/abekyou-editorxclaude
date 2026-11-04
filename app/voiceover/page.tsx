@@ -231,6 +231,32 @@ export default function VoiceoverPage() {
     setError('');
   };
 
+  const deleteSelectedProfile = () => {
+    if (profileMode !== 'view' || profiles.length <= 1) {
+      setError('Keep at least one saved character as your default voice.');
+      return;
+    }
+    const selected = profiles.find(profile => profile.id === activeProfileId);
+    if (!selected) return;
+    if (!window.confirm('Delete the saved voice "' + selected.name + '"? This cannot be undone.')) return;
+
+    const next = profiles.filter(profile => profile.id !== selected.id);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      setProfiles(next);
+      setSampleUrl('');
+      setProductionUrl('');
+      setProductionDuration(null);
+      setProductionStatus('');
+      setProductionError('');
+      loadProfileIntoEditor(next[0]);
+      setStatus('Deleted saved character: ' + selected.name);
+      setError('');
+    } catch {
+      setError('Could not update the saved characters in browser storage.');
+    }
+  };
+
   const generateVoiceover = async () => {
     if (productionBusy || busy || !profilesLoaded) return;
     if (parsed.error || !parsed.result) {
@@ -505,10 +531,21 @@ export default function VoiceoverPage() {
               <div className="mt-1 text-right text-[10px] text-slate-600">{style.length.toLocaleString()} characters</div>
 
               {profileMode === 'view' ? (
-                <button type="button" onClick={startEditingProfile} disabled={!profilesLoaded || !activeProfileId}
-                  className="liquid-btn-primary mt-4 w-full px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
-                  Edit selected character
-                </button>
+                <div className="mt-4 space-y-2">
+                  <button type="button" onClick={startEditingProfile} disabled={!profilesLoaded || !activeProfileId}
+                    className="liquid-btn-primary w-full px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
+                    Edit selected character
+                  </button>
+                  <button type="button" onClick={deleteSelectedProfile}
+                    disabled={!profilesLoaded || profiles.length <= 1}
+                    className="w-full rounded-lg border border-rose-400/25 px-4 py-3 text-sm font-semibold text-rose-200 hover:bg-rose-400/[0.07] disabled:cursor-not-allowed disabled:opacity-40"
+                    title={profiles.length <= 1 ? 'At least one saved character must remain.' : 'Delete this saved character'}>
+                    Delete selected character
+                  </button>
+                  {profiles.length <= 1 && (
+                    <p className="text-[11px] leading-5 text-slate-500">At least one saved character must remain as the default voice.</p>
+                  )}
+                </div>
               ) : (
                 <div className="mt-4 grid grid-cols-2 gap-2">
                   <button type="button" onClick={cancelProfileEdit}
