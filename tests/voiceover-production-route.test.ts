@@ -175,6 +175,36 @@ describe('full-script Gemini voiceover production API', () => {
     await unlink(path.join(process.cwd(), 'public', body.url.slice(1))).catch(() => {});
   }, 15_000);
 
+  it('rejects a VOICE name that does not match a saved profile before contacting Gemini', async () => {
+    const response = await call({
+      script: '[VOICE: Narrator] Hello. [VOICE: Voicemail] This is a reminder.',
+      style: 'Warm narrator',
+      voice: 'Charon',
+      model: 'gemini-3.8-flash-tts',
+      savedProfileNames: ['Narrator', 'Joe', 'Friend', 'Voicemaile'],
+      selectedProfileName: 'Narrator',
+    });
+    expect(response.status).toBe(422);
+    const body = await response.json();
+    expect(body.code).toBe('MISSING_VOICE_PROFILES');
+    expect(body.missingCharacters).toEqual(['Voicemail']);
+    expect(provider).not.toHaveBeenCalled();
+  });
+
+  it('blocks multiple saved speakers rather than synthesizing them all with one voice', async () => {
+    const response = await call({
+      script: '[VOICE: Narrator] Hello. [VOICE: Friend] Hi.',
+      style: 'Warm narrator',
+      voice: 'Charon',
+      model: 'gemini-3.8-flash-tts',
+      savedProfileNames: ['Narrator', 'Friend'],
+      selectedProfileName: 'Narrator',
+    });
+    expect(response.status).toBe(409);
+    expect((await response.json()).code).toBe('MULTI_SPEAKER_NOT_ENABLED');
+    expect(provider).not.toHaveBeenCalled();
+  });
+
   it('rejects a script without spoken narration without contacting Gemini', async () => {
     const response = await call({ script: '[SFX: thunder]', style: '', voice: 'Charon' });
     expect(response.status).toBe(400);
