@@ -240,7 +240,8 @@ export default function VoiceoverPage() {
     if (!selected) return;
     if (!window.confirm('Delete the saved voice "' + selected.name + '"? This cannot be undone.')) return;
 
-    const next = profiles.filter(profile => profile.id !== selected.id);
+    const remaining = profiles.filter(profile => profile.id !== selected.id);
+    const next = remaining.length ? remaining : [DEFAULT_JOE];
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       setProfiles(next);
@@ -250,7 +251,9 @@ export default function VoiceoverPage() {
       setProductionStatus('');
       setProductionError('');
       loadProfileIntoEditor(next[0]);
-      setStatus('Deleted saved character: ' + selected.name);
+      setStatus(remaining.length
+        ? 'Deleted saved character: ' + selected.name
+        : 'Deleted saved character: ' + selected.name + '. Restored the built-in default voice.');
       setError('');
     } catch {
       setError('Could not update the saved characters in browser storage.');
@@ -536,15 +539,11 @@ export default function VoiceoverPage() {
                     className="liquid-btn-primary w-full px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
                     Edit selected character
                   </button>
-                  <button type="button" onClick={deleteSelectedProfile}
-                    disabled={!profilesLoaded || profiles.length <= 1}
+                  <button type="button" onClick={deleteSelectedProfile} disabled={!profilesLoaded}
                     className="w-full rounded-lg border border-rose-400/25 px-4 py-3 text-sm font-semibold text-rose-200 hover:bg-rose-400/[0.07] disabled:cursor-not-allowed disabled:opacity-40"
-                    title={profiles.length <= 1 ? 'At least one saved character must remain.' : 'Delete this saved character'}>
+                    title="Delete this saved character">
                     Delete selected character
                   </button>
-                  {profiles.length <= 1 && (
-                    <p className="text-[11px] leading-5 text-slate-500">At least one saved character must remain as the default voice.</p>
-                  )}
                 </div>
               ) : (
                 <div className="mt-4 grid grid-cols-2 gap-2">
