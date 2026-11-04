@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
+import { GeminiKeyVaultPanel } from '@/components/studio/GeminiKeyVaultPanel';
 
 interface ProjectSummary {
   slug:string; title:string; createdAt:string; updatedAt:string; revision:number;
@@ -102,6 +103,10 @@ export default function ProjectHub() {
           <p className="mt-3 max-w-xl text-sm leading-relaxed text-slate-400">Create and manage independent film projects. Each has its own editable timeline, script, assets, generated voices, and MP4 exports saved to disk.</p>
         </div>
         <p className="text-sm text-slate-400">{projects.length} project{projects.length!==1?'s':''} in your library</p>
+      </div>
+
+      <div className="mb-9">
+        <GeminiKeyVaultPanel onError={setError} />
       </div>
 
       <div className="liquid-glass-panel mb-9 p-5 sm:p-7">

@@ -118,6 +118,72 @@ describe('Gemini key vault private storage and automatic rotation',()=>{
     expect(statuses).toEqual(['cooldown','active']);
     expect(JSON.stringify(outcome)).not.toContain(keyOne);
   });
+  it('shares model quota cooldowns across keys in the same Google project without retrying siblings',async()=>{
+    const a=await addGeminiKey(keyOne,'Project A key 1','shared-project');
+    const b=await addGeminiKey(keyTwo,'Project A key 2','shared-project');
+    const c=await addGeminiKey('AIza'+'D'.repeat(35),'Project B key','other-project');
+    const called:string[]=[];
+    const outcome=await runGeminiKeyPool(async secret=>{
+      called.push(secret);
+      if(secret===keyOne)return new Response(JSON.stringify({error:{
+        status:'RESOURCE_EXHAUSTED',message:'per-minute quota exhausted',
+        details:[
+          {'@type':'type.googleapis.com/google.rpc.RetryInfo',retryDelay:'286s'},
+          {'@type':'type.googleapis.com/google.rpc.QuotaFailure',violations:[{
+            quotaId:'GenerateRequestsPerMinutePerProjectPerModel-FreeTier',
+            quotaMetric:'generativelanguage.googleapis.com/generate_requests',
+            description:'requests per minute per project',
+          }]},
+        ],
+      }}),{status:429});
+      return new Response('{}',{status:200});
+    },'gemini-3.8-flash-tts');
+    expect(outcome.response?.status).toBe(200);
+    expect(called).toEqual([keyOne,'AIza'+'D'.repeat(35)]);
+    const listed=await listGeminiKeys();
+    expect(listed.find(item=>item.id===a.id)).toMatchObject({status:'cooldown',totalCalls:1,rateLimitedCalls:1});
+    expect(listed.find(item=>item.id===b.id)).toMatchObject({status:'cooldown',totalCalls:0});
+    expect(listed.find(item=>item.id===c.id)).toMatchObject({status:'active',totalCalls:1,successfulCalls:1});
+  });
+  it('shows and tracks the default GEMINI_API_KEY environment credential',async()=>{
+    process.env.GEMINI_API_KEY=keyTwo;
+    const before=await listGeminiKeys();
+    const envBefore=before.find(item=>item.source==='environment');
+    expect(envBefore).toMatchObject({id:'env-key',label:'Default environment key',maskedKey:keyTwo.slice(0,6)+'…'+keyTwo.slice(-4)});
+    const lease=await acquireGeminiKey();
+    expect(lease.lease?.id).toBe('env-key');
+    await finishGeminiKey('env-key','ok',0,undefined,'gemini-3.8-flash-tts');
+    const after=await listGeminiKeys();
+    const envAfter=after.find(item=>item.source==='environment');
+    expect(envAfter?.totalCalls).toBe((envBefore?.totalCalls??0)+1);
+    expect(envAfter?.successfulCalls).toBe((envBefore?.successfulCalls??0)+1);
+    expect(envAfter?.lastStatusCode).toBe(200);
+    expect(JSON.stringify(envAfter)).not.toContain(keyTwo);
+  });
+  it('enforces the shared 20-second project pacing interval across its keys',async()=>{
+    const a=await addGeminiKey(keyOne,'Project key A','shared-project');
+    const b=await addGeminiKey(keyTwo,'Project key B','shared-project');
+    const first=await acquireGeminiKey(new Set(),'gemini-3.8-flash-tts');
+    expect(first.lease?.id).toBe(a.id);
+    await finishGeminiKey(a.id,'ok',0,undefined,'gemini-3.8-flash-tts');
+    const waiting=await acquireGeminiKey(new Set(),'gemini-3.8-flash-tts');
+    expect(waiting.lease).toBeUndefined();
+    expect(waiting.availability?.nextRetryMs).toBe(20_000);
+    expect(waiting.availability?.configured).toBe(2);
+    tick+=20_000;
+    const next=await acquireGeminiKey(new Set(),'gemini-3.8-flash-tts');
+    expect(next.lease?.id).toBe(b.id);
+  });
+  it('marks a rejected default environment key invalid and does not keep retrying it',async()=>{
+    process.env.GEMINI_API_KEY=keyTwo;
+    const outcome=await runGeminiKeyPool(async()=>new Response(JSON.stringify({
+      error:{status:'PERMISSION_DENIED',message:'Model access denied for this key.'},
+    }),{status:403}),'gemini-3.8-flash-tts');
+    expect(outcome.response).toBeNull();
+    expect(outcome.configured).toBe(0);
+    expect(outcome.diagnostic?.statusCode).toBe(403);
+    expect((await listGeminiKeys()).find(item=>item.source==='environment')?.status).toBe('invalid');
+  });
   it('disables invalid credentials and allows explicit reactivation',async()=>{
     const a=await addGeminiKey(keyOne,'A');
     const lease=await acquireGeminiKey();expect(lease.lease?.id).toBe(a.id);
@@ -138,6 +204,16 @@ describe('localhost vault management API',()=>{
     const disabled=await PATCH(req('PATCH',{id:output.key.id,action:'disable'}));
     expect((await disabled.json()).key.status).toBe('invalid');
     const deleted=await DELETE(req('DELETE',{id:output.key.id}));
+    expect((await deleted.json()).deleted).toBe(true);
+  });
+  it('stores and updates Google project IDs through the management API',async()=>{
+    const created=await POST(req('POST',{label:'Project grouped key',key:keyOne,projectId:'google-project-123'}));
+    expect(created.status).toBe(201);
+    const item=(await created.json()).key;
+    expect(item.projectId).toBe('google-project-123');
+    const updated=await PATCH(req('PATCH',{id:item.id,action:'set-project',projectId:'google-project-456'}));
+    expect((await updated.json()).key.projectId).toBe('google-project-456');
+    const deleted=await DELETE(req('DELETE',{id:item.id}));
     expect((await deleted.json()).deleted).toBe(true);
   });
   it('accepts AQ keys through the management API without returning unmasked material',async()=>{

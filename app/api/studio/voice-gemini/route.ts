@@ -41,7 +41,9 @@ export async function POST(request: NextRequest) {
   }
   try {
 
-    const pooled=await runGeminiKeyPool(async apiKey=>{
+    let pooled: Awaited<ReturnType<typeof runGeminiKeyPool>>;
+    while (true) {
+      pooled = await runGeminiKeyPool(async apiKey=>{
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 65000);
       try {
@@ -52,14 +54,36 @@ export async function POST(request: NextRequest) {
           signal: controller.signal,
         });
       }finally{clearTimeout(timer);}
-    });
+      }, model);
+      if (pooled.response || pooled.configured === 0 || pooled.diagnostic || pooled.retryAfterMs > 120_000) break;
+      await new Promise(resolve => setTimeout(resolve, Math.max(250, pooled.retryAfterMs + 50)));
+    }
     if(!pooled.response){
-      const seconds=Math.ceil(pooled.retryAfterMs/1000);
+      if(pooled.configured===0 && pooled.diagnostic && [401,403].includes(pooled.diagnostic.statusCode)){
+        return NextResponse.json({
+          error:'All configured Gemini keys were rejected. Check the credentials and model access in the home-page vault.',
+          code:'INVALID_GEMINI_KEYS',
+          details:{
+            model,statusCode:pooled.diagnostic.statusCode,providerStatus:pooled.diagnostic.providerStatus,
+            providerMessage:pooled.diagnostic.message,
+          },
+        },{status:502});
+      }
+      const seconds=Math.max(1,Math.ceil(pooled.retryAfterMs/1000));
+      const diagnostic=pooled.diagnostic;
+      const reason=diagnostic?.quotaKind==='daily'?'The daily project quota for this model has been exhausted.':
+        diagnostic?.quotaKind==='minute'?'The per-minute project quota for this model has been reached.':
+        'No configured Gemini key is currently available for this model.';
       return NextResponse.json({
-        error:pooled.configured===0?'Configure a Gemini API key using the Studio key vault or GEMINI_API_KEY.':
-          'No Gemini key is ready. Retry after '+seconds+' seconds.',
-        code:pooled.configured===0?'NO_GEMINI_KEYS':'RATE_LIMITED',
+        error:pooled.configured===0?'Configure a Gemini key in the home-page vault or GEMINI_API_KEY.':
+          reason+' Retry after '+seconds+' seconds.',
+        code:pooled.configured===0?'NO_GEMINI_KEYS':diagnostic?.quotaKind==='daily'?'DAILY_QUOTA_EXHAUSTED':'RATE_LIMITED',
         retryAfterMs:pooled.retryAfterMs,
+        ...(diagnostic?{details:{
+          model,statusCode:diagnostic.statusCode,providerStatus:diagnostic.providerStatus,
+          quotaKind:diagnostic.quotaKind,quotaId:diagnostic.quotaId,quotaMetric:diagnostic.quotaMetric,
+          cooldownUntil:diagnostic.cooldownUntil,providerMessage:diagnostic.message,
+        }}:{}),
       },{status:pooled.configured===0?503:429,
         headers:pooled.configured===0?undefined:{'Retry-After':String(seconds)}});
     }

@@ -200,4 +200,51 @@ describe('full-script Gemini voiceover production API', () => {
     expect(response.status).toBe(403);
     expect(provider).not.toHaveBeenCalled();
   });
+
+  it('keeps a playable partial WAV and reports completed sections when a later section hits quota', async () => {
+    const audio = wave();
+    provider
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        steps: [{ type: 'model_output', content: [{ type: 'audio', data: audio.toString('base64') }] }],
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        error: {
+          status: 'RESOURCE_EXHAUSTED',
+          message: 'Per-minute request quota reached.',
+          details: [
+            { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '286s' },
+            { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{
+              quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier',
+              quotaMetric: 'generativelanguage.googleapis.com/generate_requests',
+              description: 'Requests per minute per project per model.',
+            }] },
+          ],
+        },
+      }), { status: 429 }));
+
+    const response = await call({
+      script: 'First section.\n[VOICE: softer, more intimate]\nSecond section.',
+      style: 'Warm narrator',
+      voice: 'Charon',
+      model: 'gemini-3.8-flash-tts',
+    });
+    expect(response.status).toBe(429);
+    const body = await response.json();
+    expect(body.code).toBe('RATE_LIMITED');
+    expect(body.details.quotaKind).toBe('minute');
+    expect(body.retryAfterMs).toBe(286_000);
+    expect(body.completedSpeechRequests).toBe(1);
+    expect(body.totalSpeechRequests).toBe(2);
+    expect(body.partialUrl).toMatch(/^\\/uploads\\/audio\\/gemini-voiceover-partial-[a-z0-9-]+\\.wav$/i);
+
+    const partialPath = path.join(process.cwd(), 'public', body.partialUrl.slice(1));
+    try {
+      const partial = await readFile(partialPath);
+      expect(partial.toString('ascii', 0, 4)).toBe('RIFF');
+      expect(body.partialDurationSeconds).toBeCloseTo(0.1, 3);
+    } finally {
+      await unlink(partialPath).catch(() => {});
+    }
+  }, 15_000);
+
 });

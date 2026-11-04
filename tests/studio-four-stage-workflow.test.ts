@@ -57,6 +57,17 @@ describe('Four-stage AI Studio',()=>{
     expect(RESOLUTIONS['240p']['16:9']).toMatchObject({width:426,height:240});
     expect(studioExportTarget('film','240p').filename).toBe('final_film_240p.mp4');
   });
+  it('places the Gemini key vault on the project home page, not inside the storyboard',()=>{
+    const home=readFileSync(path.join(process.cwd(),'app/page.tsx'),'utf8');
+    const studio=readFileSync(path.join(process.cwd(),'app/studio/page.tsx'),'utf8');
+    expect(home).toContain("import { GeminiKeyVaultPanel }");
+    expect(home).toContain('<GeminiKeyVaultPanel onError={setError} />');
+    expect(studio).not.toContain('GeminiKeyVaultPanel');
+    expect(studio).not.toContain('showGeminiVault');
+    expect(studio).toContain('persistVoiceSceneCheckpoint');
+    expect(studio).toContain('await saveQueueRef.current.save(nextState)');
+    expect(studio).toContain('Resume Missing Audio');
+  });
   it('renders just the four stage panels with integrated command deck',()=>{
     const page=readFileSync(path.join(process.cwd(),'app/studio/page.tsx'),'utf8');
     expect(page).not.toContain('activeTab === 5');

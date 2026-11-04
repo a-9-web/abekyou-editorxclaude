@@ -15,7 +15,6 @@ import { createProjectSaveQueue } from '@/lib/studio/project-persistence';
 import { lockDirectionScenes } from '@/lib/studio/scene-lock';
 import { adoptProjectMedia, uploadProjectMedia } from '@/lib/studio/project-client';
 import { StudioPipelineNav } from '@/components/studio/StudioPipelineNav';
-import { GeminiKeyVaultPanel } from '@/components/studio/GeminiKeyVaultPanel';
 import { STUDIO_STEPS, normalizeStudioTab, migrateLegacyStudioTab, studioStepCompletion, studioSpeakingTime, studioWordCount,
   type StudioTab } from '@/lib/studio/navigation';
 import { CopyPromptButton } from '@/components/studio/CopyPromptButton';
@@ -74,6 +73,7 @@ export default function StudioPage() {
   const skipInitialSaveRef=useRef(true);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestProjectStateRef = useRef<Record<string,unknown>>({});
+  const lastCheckpointScenesRef = useRef<StudioScene[] | null>(null);
   const [saveState,setSaveState] = useState<'loading'|'saved'|'saving'|'error'>('loading');
   const [activeTab, setActiveTab] = useState<StudioTab>(1);
   const [visualStyle, setVisualStyle] = useState('stickman');
@@ -92,7 +92,6 @@ export default function StudioPage() {
   const [musicPanel,setMusicPanel] = useState(false);
   const [elementsPanel,setElementsPanel] = useState(false);
   const [voiceProfiles,setVoiceProfiles] = useState<VoiceProfile[]>([]);
-  const [showGeminiVault,setShowGeminiVault] = useState(false);
   const [personaName,setPersonaName] = useState('');
   const [personaSelection,setPersonaSelection] = useState('');
   const [batchSize, setBatchSize] = useState<SceneBatchSize>(20);
@@ -248,6 +247,10 @@ export default function StudioPage() {
     // Loading a project is not an edit: don't increment its revision merely
     // by opening a browser tab, or simultaneous readers would conflict.
     if(skipInitialSaveRef.current){skipInitialSaveRef.current=false;return;}
+    if (lastCheckpointScenesRef.current && projectSnapshot.scenes === lastCheckpointScenesRef.current) {
+      lastCheckpointScenesRef.current = null;
+      return;
+    }
     if(saveTimerRef.current)clearTimeout(saveTimerRef.current);
     saveTimerRef.current=setTimeout(()=>{void flushProject().catch(()=>{});},650);
     return()=>{if(saveTimerRef.current)clearTimeout(saveTimerRef.current);};
@@ -714,48 +717,98 @@ export default function StudioPage() {
     };
   };
 
+  const persistVoiceSceneCheckpoint = async (updatedScenes: StudioScene[]) => {
+    const checkpoint = [...updatedScenes];
+    lastCheckpointScenesRef.current = checkpoint;
+    setScenes(checkpoint);
+    setSubtitleOverrides(null);
+    const nextState = {
+      ...latestProjectStateRef.current,
+      scenes: checkpoint,
+      subtitleOverrides: null,
+    };
+    latestProjectStateRef.current = nextState;
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (!saveQueueRef.current) throw new Error('Project save queue is unavailable.');
+    setSaveState('saving');
+    try {
+      await saveQueueRef.current.save(nextState);
+      setSaveState('saved');
+    } catch (error) {
+      lastCheckpointScenesRef.current = null;
+      setSaveState('error');
+      throw error;
+    }
+  };
+
   const regenerateSceneVoice = async (index: number) => {
     if (busy || !scenes[index]) return;
     setBusy(true); setApproved(false); setError('');
+    let completed = 0;
+    let total = 1;
     try {
+      await flushProject();
       // Split ONLY the chosen scene. Preserve unrelated scene audio, IDs and visual direction.
       const target = scenes[index];
       const parts = splitStudioScenesForEdgeTts([target]);
+      total = parts.length;
       if (!target.narration.trim()) throw new Error('Scene has no narration.');
       if (scenes.length + parts.length - 1 > 80) throw new Error('Scene split would exceed 80 scenes.');
       const working = [...scenes.slice(0,index), ...parts, ...scenes.slice(index+1)];
-      if (parts.length > 1) { setScenes([...working]); setSubtitleOverrides(null); }
+      if (parts.length > 1) await persistVoiceSceneCheckpoint(working);
       for (let part=0;part<parts.length;part++) {
         const sceneIndex = index+part;
-        setStatus('Generating scene ' + (index+1) + ', part ' + (part+1) + '/' + parts.length + ' via ' + voiceEngine + '…');
+        setStatus('Generating scene ' + (index+1) + ', part ' + (part+1) + '/' + parts.length + '…');
         const response = await requestProductionVoice(working[sceneIndex].narration,sceneIndex+1,working[sceneIndex].voicePersona);
         working.splice(0, working.length, ...applySingleSceneNarration(working, sceneIndex, response));
-        setScenes([...working]);
-        setSubtitleOverrides(null);
+        await persistVoiceSceneCheckpoint(working);
+        completed += 1;
+        setAudioProgress('Saved scene ' + completed + ' of ' + total + '.');
       }
-      setStatus('Scene ' + (index+1) + ' narration regenerated. All other audio and visual metadata retained.');
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
+      setStatus('Scene ' + (index+1) + ' narration regenerated. Each completed audio file is saved to this project.');
+    } catch (err) {
+      if (completed > 0) setAudioProgress('Saved ' + completed + ' of ' + total + ' scene parts. Completed audio is preserved.');
+      setError(err instanceof Error ? err.message : String(err));
+    } finally { setBusy(false); }
   };
 
-  const generateVoices = async () => {
+  const generateVoices = async (resumeExisting = false) => {
     if (!scenes.length || busy) return;
     setBusy(true); setApproved(false); setError('');
+    let completed = resumeExisting ? scenes.filter(scene => Boolean(scene.audioUrl)).length : 0;
+    let total = scenes.length;
+    let workingSavedSceneCount = () => scenes.filter(scene => Boolean(scene.audioUrl)).length;
     try {
+      // Flush edits before generation starts; each new result is then committed immediately.
+      await flushProject();
       const working = splitStudioScenesForEdgeTts(scenes);
-      if (working.length !== scenes.length) { setScenes([...working]); setSubtitleOverrides(null); }
+      total = working.length;
+      workingSavedSceneCount = () => working.filter(scene => Boolean(scene.audioUrl)).length;
+      completed = resumeExisting ? workingSavedSceneCount() : 0;
+      if (working.length !== scenes.length) await persistVoiceSceneCheckpoint(working);
       for (let i=0;i<working.length;i++) {
-        setAudioProgress('Voicing scene '+(i+1)+' of '+working.length+' via '+(voiceEngine==='kokoro'?'Kokoro 82M':voiceEngine==='gemini'?'Gemini 3.8':'Edge-TTS')+'…');
-        setStatus('Generating scene audio ' + (i+1) + '/' + working.length + ' (' + voiceEngine + ')…');
+        if (resumeExisting && working[i].audioUrl) {
+          setAudioProgress('Scene ' + (i+1) + ' already has saved audio. Skipping it.');
+          continue;
+        }
+        setAudioProgress('Generating scene ' + (i+1) + ' of ' + total + '…');
+        setStatus('Generating scene audio ' + (i+1) + '/' + total + '…');
         const response = await requestProductionVoice(working[i].narration,i+1,working[i].voicePersona);
         working[i] = applyNarrationResult(working[i], response);
-        setScenes([...working]);
-        setSubtitleOverrides(null);
+        await persistVoiceSceneCheckpoint(working);
+        completed += 1;
+        setAudioProgress('Saved ' + completed + ' of ' + total + ' scenes.');
       }
-      setAudioProgress('Voiceover generation complete.');
-      setStatus('Audio generation complete. Durations measured from audio; Edge alignment is exact, Gemini/Kokoro word timing is estimated.');
-    } catch (err) { setError(err instanceof Error ? err.message : String(err)); }
-    finally { setBusy(false); }
+      const savedCount = working.filter(scene => Boolean(scene.audioUrl)).length;
+      setAudioProgress('Voiceover generation complete. ' + savedCount + '/' + total + ' scenes have saved audio.');
+      setStatus('Audio generation complete. Every completed scene is saved to this project.');
+    } catch (err) {
+      setAudioProgress('Stopped at ' + workingSavedSceneCount() + '/' + total + '. Completed scene audio has been saved and is ready to resume.');
+      setError(err instanceof Error ? err.message : String(err));
+    } finally { setBusy(false); }
   };
 
   const exportVideo = async () => {
@@ -1028,13 +1081,13 @@ export default function StudioPage() {
               <div><p className="text-xs font-semibold uppercase tracking-widest text-indigo-300">Stage 03 · Creator Studio</p>
                 <h1 className="mt-1 text-xl font-bold text-white">Storyboard</h1></div>
               <div className="flex flex-wrap items-center gap-3">
-                <button type="button" disabled={busy||!scenes.length} onClick={()=>void generateVoices()}
+                <button type="button" disabled={busy||!scenes.length} onClick={()=>void generateVoices(false)}
                   className="liquid-btn-primary px-5 py-3 text-xs">🎙 Generate All Voiceover</button>
-                <button type="button" aria-expanded={showGeminiVault} aria-controls="gemini-key-vault-panel"
-                  onClick={()=>setShowGeminiVault(value=>!value)}
-                  className="rounded-xl border border-indigo-400/30 px-4 py-3 text-xs text-indigo-200">
-                  <span aria-hidden="true">🔑 </span>Gemini Key Vault
-                </button>
+                {scenes.some(scene=>Boolean(scene.audioUrl)) && scenes.some(scene=>!scene.audioUrl) &&
+                  <button type="button" disabled={busy} onClick={()=>void generateVoices(true)}
+                    className="rounded-xl border border-emerald-400/30 px-4 py-3 text-xs text-emerald-200">
+                    Resume Missing Audio
+                  </button>}
                 <label className="text-xs text-slate-300">Subtitle
                   <select aria-label="Storyboard subtitle style" value={subtitleSettings.preset}
                     onChange={e=>{setSubtitleSettings(v=>normalizeChannelSubtitles({...v,preset:e.target.value}));setApproved(false);}}
@@ -1051,7 +1104,6 @@ export default function StudioPage() {
               </div>
               {audioProgress && <p role="status" className="basis-full text-xs text-indigo-200">{audioProgress}</p>}
             </header>
-            {showGeminiVault && <div id="gemini-key-vault-panel"><GeminiKeyVaultPanel onError={setError}/></div>}
             <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
               <section className="liquid-glass-panel min-w-0 p-3 sm:p-5" aria-label="CapCut Storyboard Canvas">
                 <div className="flex flex-wrap items-center justify-between gap-3 px-1">

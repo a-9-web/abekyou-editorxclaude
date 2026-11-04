@@ -241,6 +241,7 @@ export default function VoiceoverPage() {
     setProductionStatus('Generating Gemini voice sections and arranging pauses…');
     setProductionUrl('');
     setProductionDuration(null);
+    let partialAvailable = false;
     try {
       const response = await fetch('/api/voiceover/production', {
         method: 'POST',
@@ -250,6 +251,16 @@ export default function VoiceoverPage() {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok || typeof payload.url !== 'string' ||
           typeof payload.durationSeconds !== 'number') {
+        if (typeof payload.partialUrl === 'string' &&
+            typeof payload.partialDurationSeconds === 'number') {
+          partialAvailable = true;
+          setProductionUrl(payload.partialUrl);
+          setProductionDuration(payload.partialDurationSeconds);
+          const completed = Number.isFinite(payload.completedSpeechRequests) ? payload.completedSpeechRequests : 0;
+          const total = Number.isFinite(payload.totalSpeechRequests) ? payload.totalSpeechRequests : 0;
+          setProductionStatus('Partial voiceover preserved · ' + completed + '/' + total +
+            ' speech sections saved. You can listen to or download the completed portion.');
+        }
         throw new Error(typeof payload.error === 'string'
           ? payload.error : 'Gemini could not generate this voiceover.');
       }
@@ -258,7 +269,7 @@ export default function VoiceoverPage() {
       setProductionStatus('Full voiceover generated successfully.');
     } catch (err) {
       setProductionError(err instanceof Error ? err.message : 'Voiceover generation failed.');
-      setProductionStatus('');
+      if (!partialAvailable) setProductionStatus('');
     } finally {
       setProductionBusy(false);
     }
@@ -377,7 +388,7 @@ export default function VoiceoverPage() {
               {productionError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/[0.06] p-3 text-xs text-rose-200">{productionError}</p>}
               {productionUrl && <div className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-emerald-200">Voiceover ready · {durationLabel}</p>
+                  <p className="text-xs font-semibold text-emerald-200">{productionStatus.startsWith('Partial voiceover') ? 'Partial voiceover saved' : 'Voiceover ready'} · {durationLabel}</p>
                   <a href={productionUrl} download="abekyo-voiceover.wav" className="text-xs font-semibold text-emerald-200 underline underline-offset-4">Download WAV</a>
                 </div>
                 <audio controls preload="none" src={productionUrl} className="w-full" />
