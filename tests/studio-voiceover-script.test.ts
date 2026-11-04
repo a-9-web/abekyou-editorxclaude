@@ -4,7 +4,7 @@ import { parseVoiceoverScript } from '@/lib/studio/voiceover-script';
 describe('voiceover script parser', () => {
   it('separates spoken narration from directions and keeps their order', () => {
     const parsed = parseVoiceoverScript(
-      'The first line.\n[VOICE: intimate, reflective] *This is private.* ...\n[SFX: distant impact]\nWait --- now.',
+      'The first line.\n[STYLE: intimate, reflective] *This is private.* ...\n[SFX: distant impact]\nWait --- now.',
     );
 
     expect(parsed.segments.map(segment => segment.kind)).toEqual([
@@ -14,7 +14,7 @@ describe('voiceover script parser', () => {
       kind: 'speech', text: 'The first line.', delivery: 'default', sourceLine: 1,
     });
     expect(parsed.segments[1]).toMatchObject({
-      kind: 'directive', directive: 'voice', value: 'intimate, reflective', sourceLine: 2,
+      kind: 'directive', directive: 'style', value: 'intimate, reflective', sourceLine: 2,
     });
     expect(parsed.segments[2]).toMatchObject({
       kind: 'speech', text: 'This is private.', delivery: 'soft', sourceLine: 2,
@@ -51,13 +51,13 @@ describe('voiceover script parser', () => {
     expect(parsed.spokenText).toBe('Before after.');
   });
 
-  it('supports STYLE as an alias for VOICE and preserves Gemini inline vocal tags', () => {
+  it('keeps STYLE separate from VOICE and preserves Gemini inline vocal tags', () => {
     const parsed = parseVoiceoverScript(
       '[STYLE: out of breath, labored] So you sprint. <pant> You run past fatigue. <gasp> <heavy breath>',
     );
 
     expect(parsed.segments[0]).toMatchObject({
-      kind: 'directive', directive: 'voice', value: 'out of breath, labored',
+      kind: 'directive', directive: 'style', value: 'out of breath, labored',
     });
     expect(parsed.spokenText).toBe('So you sprint. <pant> You run past fatigue. <gasp> <heavy breath>');
     expect(parsed.wordCount).toBe(7);
@@ -75,13 +75,25 @@ describe('voiceover script parser', () => {
   });
   it('attaches the active voice direction to each following speech segment until reset', () => {
     const parsed = parseVoiceoverScript(
-      'Default line. [VOICE: intimate, restrained] First directed line.\nSecond directed line. [VOICE:] Back to default.',
+      'Default line. [STYLE: intimate, restrained] First directed line.\nSecond directed line. [STYLE:] Back to default.',
     );
     const speech = parsed.segments.filter(segment => segment.kind === 'speech');
-    expect(speech[0]).not.toHaveProperty('voiceDirection');
-    expect(speech[1]).toMatchObject({ voiceDirection: 'intimate, restrained' });
+    expect(speech[0]).not.toHaveProperty('styleDirection');
+    expect(speech[1]).toMatchObject({ styleDirection: 'intimate, restrained' });
     expect(speech[2]).toMatchObject({ voiceDirection: 'intimate, restrained' });
-    expect(speech[3]).not.toHaveProperty('voiceDirection');
+    expect(speech[3]).not.toHaveProperty('styleDirection');
+  });
+
+  it('treats VOICE as a saved character name and STYLE as a separate delivery override', () => {
+    const parsed = parseVoiceoverScript(
+      '[VOICE: Narrator] Opening line. [STYLE: quiet, intimate] A softer line. [VOICE: Friend] Hey, Joe.',
+    );
+    const speech = parsed.segments.filter(segment => segment.kind === 'speech');
+    expect(speech[0]).toMatchObject({ speakerName: 'Narrator' });
+    expect(speech[0]).not.toHaveProperty('styleDirection');
+    expect(speech[1]).toMatchObject({ speakerName: 'Narrator', styleDirection: 'quiet, intimate' });
+    expect(speech[2]).toMatchObject({ speakerName: 'Friend' });
+    expect(speech[2]).not.toHaveProperty('styleDirection');
   });
 
 });
