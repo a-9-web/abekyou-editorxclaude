@@ -119,9 +119,9 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error, code: 'PROVIDER_FAILED' }, { status: 502 });
       }
       const body: unknown = await response.json();
-      const wav = extractGeminiWav(body);
-      if (!wav) return NextResponse.json({ error: 'Gemini did not return valid WAV audio.', code: 'INVALID_AUDIO' }, { status: 502 });
-      audioParts.push({ kind: 'audio', wav });
+      const wavBlocks = extractGeminiWavs(body);
+      if (!wavBlocks.length) return NextResponse.json({ error: 'Gemini did not return valid WAV audio blocks.', code: 'INVALID_AUDIO' }, { status: 502 });
+      for (const wav of wavBlocks) audioParts.push({ kind: 'audio', wav });
     }
 
     const assembled = assembleVoiceoverWav(audioParts);

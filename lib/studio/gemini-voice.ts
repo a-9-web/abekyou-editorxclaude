@@ -10,7 +10,6 @@ export {
   type GeminiPrebuiltVoice,
 } from './gemini-voice-constants';
 export { splitGeminiTtsText, GEMINI_TTS_REQUEST_CHUNK_CHARS } from './gemini-voice-chunking';
-import { splitGeminiTtsText, GEMINI_TTS_REQUEST_CHUNK_CHARS } from './gemini-voice-chunking';
 import type { GeminiTtsPart } from './voiceover-single-request';
 export type { GeminiTtsPart } from './voiceover-single-request';
 
