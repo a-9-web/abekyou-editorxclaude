@@ -71,7 +71,7 @@ describe('full-script Gemini voiceover production API', () => {
     }), { status: 200 }));
 
     const response = await call({
-      script: 'First line.\n---\n[VOICE: quieter and more intimate]\n*Then softly.*',
+      script: 'First line.\n---\n[STYLE: quieter and more intimate]\n*Then softly.*',
       style: 'Warm, grounded narrator',
       voice: 'Charon',
       model: 'gemini-3.8-flash-tts',
@@ -209,7 +209,7 @@ describe('full-script Gemini voiceover production API', () => {
     }), { status: 429 }));
 
     const response = await call({
-      script: 'First section.\n[VOICE: softer, more intimate]\nSecond section.',
+      script: 'First section.\n[STYLE: softer, more intimate]\nSecond section.',
       style: 'Warm narrator', voice: 'Charon', model: 'gemini-3.8-flash-tts',
     });
     expect(response.status).toBe(429);
