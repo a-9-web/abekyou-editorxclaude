@@ -44,7 +44,7 @@ async function callScene(input: unknown) {
 
 beforeEach(() => {
   fakeNow += 30_000;
-  vi.spyOn(Date, 'now').mockReturnValue(fakeNow);
+  vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
   process.env.GEMINI_API_KEY = 'fake-voiceover-test-key';
   provider.mockReset();
   vi.stubGlobal('fetch', provider);
