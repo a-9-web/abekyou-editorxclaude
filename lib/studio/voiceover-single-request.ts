@@ -57,7 +57,7 @@ export function buildGeminiSingleRequestParts(
   };
 
   const appendSpeech = (segment: Extract<VoiceoverScriptSegment, { kind: 'speech' }>) => {
-    const style = styleFor(baseStyle, segment.voiceDirection ?? '', segment.delivery === 'soft');
+    const style = styleFor(baseStyle, segment.styleDirection ?? '', segment.delivery === 'soft');
     if (pendingText && pendingStyle !== style) flush();
     if (!pendingText) {
       pendingStyle = style;
