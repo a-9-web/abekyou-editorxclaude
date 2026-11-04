@@ -224,6 +224,96 @@ describe('full-script Gemini voiceover production API', () => {
     }).catch(() => {});
   }, 15_000);
 
+  it('optimizes four-character dialogue into three ordered requests and resumes completed chunks after quota failure', async () => {
+    const script =
+      '[VOICE: Narrator] Opening. ' +
+      '[VOICE: Voicemail] Leave a message. ' +
+      '[VOICE: Narrator] He listened. ' +
+      '[VOICE: Friend] Hey Joe. ' +
+      '[VOICE: Joe] What? ' +
+      '[VOICE: Friend] Nothing. ' +
+      '[VOICE: Narrator] The end.';
+    const voiceProfiles = [
+      { name: 'Narrator', model: 'gemini-3.8-flash-tts', voice: 'Charon', style: 'Warm narrator' },
+      { name: 'Voicemail', model: 'gemini-3.8-flash-tts', voice: 'Kore', style: 'Filtered recorded voice' },
+      { name: 'Joe', model: 'gemini-3.8-flash-tts', voice: 'Puck', style: 'Casual, surprised voice' },
+      { name: 'Friend', model: 'gemini-3.8-flash-tts', voice: 'Aoede', style: 'Friendly conversational voice' },
+    ];
+    const jobId = '7d6a4b9e-6413-4f12-94ca-6c239e9a4a51';
+    const input = { script, voiceProfiles, selectedProfileName: 'Narrator', jobId };
+    const quotaResponse = () => new Response(JSON.stringify({
+      error: {
+        status: 'RESOURCE_EXHAUSTED',
+        message: 'Per-minute request quota reached.',
+        details: [
+          { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '30s' },
+          { '@type': 'type.googleapis.com/google.rpc.QuotaFailure', violations: [{
+            quotaId: 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier',
+            quotaMetric: 'generativelanguage.googleapis.com/generate_requests',
+            description: 'Requests per minute per project and model.',
+          }] },
+        ],
+      },
+    }), { status: 429 });
+
+    provider
+      .mockResolvedValueOnce(new Response(JSON.stringify(interactionAudio(wave())), { status: 200 }))
+      .mockResolvedValueOnce(quotaResponse());
+
+    const firstAttempt = await call(input);
+    expect(firstAttempt.status).toBe(429);
+    const failed = await firstAttempt.json();
+    expect(failed.completedChunks).toBe(1);
+    expect(failed.chunkCount).toBe(3);
+    expect(failed.resumeJobId).toBe(jobId);
+
+    const firstChunkRequest = JSON.parse(provider.mock.calls[0][1].body);
+    expect(firstChunkRequest.input[0].content.map((turn: { annotations: Array<{ speaker: string }> }) =>
+      turn.annotations[0].speaker,
+    )).toEqual(['Narrator', 'Voicemail', 'Narrator']);
+    expect(JSON.parse(provider.mock.calls[1][1].body).input[0].content.map(
+      (turn: { annotations: Array<{ speaker: string }> }) => turn.annotations[0].speaker,
+    )).toEqual(['Friend', 'Joe', 'Friend']);
+
+    // Advance beyond the quota cooldown before retrying. The first audio chunk
+    // is already persisted and must not be requested a second time.
+    fakeNow += 60_000;
+    provider
+      .mockResolvedValueOnce(new Response(JSON.stringify(interactionAudio(wave())), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify(interactionAudio(wave())), { status: 200 }));
+
+    const resumed = await call({ ...input, jobId: failed.resumeJobId });
+    expect(resumed.status).toBe(200);
+    const complete = await resumed.json();
+    expect(complete.speechRequests).toBe(3);
+    expect(complete.chunkPlan.map((chunk: { speakers: string[] }) => chunk.speakers)).toEqual([
+      ['Narrator', 'Voicemail'],
+      ['Friend', 'Joe'],
+      ['Narrator'],
+    ]);
+    expect(complete.chunksReused).toBe(1);
+    expect(provider).toHaveBeenCalledTimes(4);
+
+    const resumedChunkRequest = JSON.parse(provider.mock.calls[2][1].body);
+    expect(resumedChunkRequest.input[0].content.map((turn: { annotations: Array<{ speaker: string }> }) =>
+      turn.annotations[0].speaker,
+    )).toEqual(['Friend', 'Joe', 'Friend']);
+    const finalChunkRequest = JSON.parse(provider.mock.calls[3][1].body);
+    expect(finalChunkRequest.generation_config.speech_config).toEqual([{ voice: 'Charon' }]);
+
+    const outputPath = path.join(process.cwd(), 'public', complete.url.slice(1));
+    try {
+      const output = await readFile(outputPath);
+      expect(output.toString('ascii', 0, 4)).toBe('RIFF');
+      expect(complete.durationSeconds).toBeCloseTo(0.3, 3);
+    } finally {
+      await unlink(outputPath).catch(() => {});
+      await rm(path.join(process.cwd(), '.studio-private', 'voiceover-jobs', jobId), {
+        recursive: true, force: true,
+      }).catch(() => {});
+    }
+  }, 15_000);
+
   it('rejects a script without spoken narration without contacting Gemini', async () => {
     const response = await call({ script: '[SFX: thunder]', style: '', voice: 'Charon' });
     expect(response.status).toBe(400);
