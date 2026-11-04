@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseVoiceoverScript } from '@/lib/studio/voiceover-script';
+import { parseVoiceoverScript, findMissingVoiceProfiles } from '@/lib/studio/voiceover-script';
 
 describe('voiceover script parser', () => {
   it('separates spoken narration from directions and keeps their order', () => {
@@ -73,14 +73,14 @@ describe('voiceover script parser', () => {
     const script = 'a'.repeat(50_001);
     expect(parseVoiceoverScript(script).spokenText).toBe(script);
   });
-  it('attaches the active voice direction to each following speech segment until reset', () => {
+  it('attaches the active STYLE direction to each following speech segment until reset', () => {
     const parsed = parseVoiceoverScript(
       'Default line. [STYLE: intimate, restrained] First directed line.\nSecond directed line. [STYLE:] Back to default.',
     );
     const speech = parsed.segments.filter(segment => segment.kind === 'speech');
     expect(speech[0]).not.toHaveProperty('styleDirection');
     expect(speech[1]).toMatchObject({ styleDirection: 'intimate, restrained' });
-    expect(speech[2]).toMatchObject({ voiceDirection: 'intimate, restrained' });
+    expect(speech[2]).toMatchObject({ styleDirection: 'intimate, restrained' });
     expect(speech[3]).not.toHaveProperty('styleDirection');
   });
 
@@ -94,6 +94,14 @@ describe('voiceover script parser', () => {
     expect(speech[1]).toMatchObject({ speakerName: 'Narrator', styleDirection: 'quiet, intimate' });
     expect(speech[2]).toMatchObject({ speakerName: 'Friend' });
     expect(speech[2]).not.toHaveProperty('styleDirection');
+  });
+
+  it('finds missing saved character names without case-sensitive false negatives', () => {
+    const parsed = parseVoiceoverScript(
+      '[VOICE: Narrator] Hello. [VOICE: Voicemail] This is a reminder. [VOICE: Friend] Hi.',
+    );
+    expect(findMissingVoiceProfiles(parsed, ['narrator', 'Friend', 'Voicemaile'])).toEqual(['Voicemail']);
+    expect(findMissingVoiceProfiles(parsed, ['Narrator', 'Voicemail', 'Friend'])).toEqual([]);
   });
 
 });
