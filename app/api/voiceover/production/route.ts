@@ -9,7 +9,7 @@ import {
   extractGeminiWavs,
   type GeminiVoiceModel,
 } from '@/lib/studio/gemini-voice';
-import { parseVoiceoverScript } from '@/lib/studio/voiceover-script';
+import { parseVoiceoverScript, findMissingVoiceProfiles, getVoiceoverSpeakerNames } from '@/lib/studio/voiceover-script';
 import { preflightGeminiVoiceover } from '@/lib/studio/voiceover-single-request';
 import { assembleVoiceoverWav } from '@/lib/studio/voiceover-production';
 import { runGeminiKeyPool, type GeminiPoolResult } from '@/lib/studio/gemini-key-vault';
@@ -81,6 +81,45 @@ export async function POST(request: NextRequest) {
   }
   if (!parsed.wordCount || !preflight.parts.length) {
     return NextResponse.json({ error: 'Add some spoken narration before generating a voiceover.' }, { status: 400 });
+  }
+
+  // Browser-saved profiles are sent by the client for server-side preflight too.
+  // The backend never assumes a [VOICE:] name exists just because a tag parsed.
+  const savedProfileNames = Array.isArray(raw.savedProfileNames)
+    ? raw.savedProfileNames.filter((name): name is string =>
+        typeof name === 'string' && name.trim().length > 0 && name.length <= 60,
+      ).slice(0, 30)
+    : [];
+  const missingProfiles = findMissingVoiceProfiles(parsed, savedProfileNames);
+  if (missingProfiles.length) {
+    return NextResponse.json({
+      error: 'Save a character voice profile for: ' + missingProfiles.join(', ') +
+        '. Alternatively, correct the character name in the [VOICE: ...] tag. No Gemini request was sent.',
+      code: 'MISSING_VOICE_PROFILES',
+      missingCharacters: missingProfiles,
+    }, { status: 422 });
+  }
+
+  const speakerNames = getVoiceoverSpeakerNames(parsed);
+  if (speakerNames.length > 1) {
+    return NextResponse.json({
+      error: 'This script uses multiple saved characters (' + speakerNames.join(', ') +
+        '), but multi-character synthesis is not enabled in this build. No Gemini request was sent.',
+      code: 'MULTI_SPEAKER_NOT_ENABLED',
+      speakerNames,
+    }, { status: 409 });
+  }
+  const selectedProfileName = typeof raw.selectedProfileName === 'string'
+    ? raw.selectedProfileName.trim()
+    : '';
+  if (speakerNames.length === 1 &&
+      selectedProfileName.toLowerCase() !== speakerNames[0].toLowerCase()) {
+    return NextResponse.json({
+      error: 'Select the saved character "' + speakerNames[0] +
+        '" in the Character voice panel before generating. This build can currently render one character voice per request.',
+      code: 'VOICE_PROFILE_SELECTION_MISMATCH',
+      character: speakerNames[0],
+    }, { status: 409 });
   }
   if (!preflight.withinSafeLimit) {
     return NextResponse.json({
