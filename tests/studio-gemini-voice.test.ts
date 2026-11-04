@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { speechRequest, speechRequestFromParts, extractGeminiWav, extractGeminiWavs } from '@/lib/studio/gemini-voice';
+import { speechRequest, speechRequestFromParts, speechRequestFromDialogueTurns, extractGeminiWav, extractGeminiWavs } from '@/lib/studio/gemini-voice';
 
 function wave() {
   const dataBytes = 24;
