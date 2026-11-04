@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   parseVoiceoverScript,
+  getVoiceoverSpeakerNames,
+  findMissingVoiceProfiles,
   type VoiceoverScriptSegment,
 } from '@/lib/studio/voiceover-script';
 import {
@@ -362,7 +364,7 @@ export default function VoiceoverPage() {
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">Narration workspace</p>
           <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">Give your script a voice.</h1>
           <p className="mt-3 text-sm leading-6 text-slate-400">
-            Write narration naturally. [VOICE: ...] or [STYLE: ...] sets sustained delivery. Inline tags such as &lt;gasp&gt; or &lt;sigh&gt; cue brief vocal events. Other square-bracket notes stay out of the transcript.
+            Write narration naturally. [VOICE: Character Name] selects a saved voice profile; [STYLE: ...] adjusts delivery. Inline tags such as &lt;gasp&gt; or &lt;sigh&gt; cue brief vocal events. Other square-bracket notes stay out of the transcript.
           </p>
         </div>
 
@@ -396,7 +398,7 @@ export default function VoiceoverPage() {
               }}
               spellCheck
               className="studio-step-input min-h-[330px] w-full resize-y px-4 py-4 font-mono text-[13px] leading-7 text-slate-200"
-              placeholder={'Write your narration here…\n\n[VOICE: quieter, more reflective]\n*This line is softer.*\n\n---\n\n[SFX: distant thunder]'}
+              placeholder={'Write your narration here…\n\n[VOICE: Narrator]\n[STYLE: quieter, more reflective]\n*This line is softer.*\n\n---\n\n[SFX: distant thunder]'}
             />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
               <span>{script.length.toLocaleString()} characters</span>
@@ -445,7 +447,7 @@ export default function VoiceoverPage() {
               </div>
               <p className="mb-3 text-xs leading-5 text-slate-500">
                 Directions are parsed automatically from your script; tone is not inferred by AI yet.
-                A [VOICE:] or [STYLE:] direction applies to following speech until the next style direction.
+                [VOICE: Character Name] selects a saved voice profile. [STYLE: ...] applies a delivery override until the next style marker or character switch.
                 Tags such as &lt;gasp&gt;, &lt;sigh&gt;, and &lt;throat-clearing&gt; remain inline for Gemini. Script pauses become &lt;short pause&gt; or &lt;long pause&gt;. Italics request a softer register.
               </p>
               {parsed.error ? (
@@ -465,7 +467,7 @@ export default function VoiceoverPage() {
                           segment.value || 'Empty direction'}
                       </p>
                       {segment.kind === 'speech' && <p className="mt-2 text-[11px] leading-5 text-violet-200/80">
-                        Tone: {segment.voiceDirection || 'Character default'}
+                        Speaker: {segment.speakerName || 'Default character'} · Tone: {segment.styleDirection || 'Character default'}
                         {segment.delivery === 'soft' ? ' · softer, closer delivery' : ''}
                       </p>}
                     </div>
