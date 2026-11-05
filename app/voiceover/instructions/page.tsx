@@ -208,7 +208,7 @@ export default function VoiceoverInstructionsPage() {
       setActiveChannelId(current => loaded.some(profile => profile.id === current) ? current : loaded[0].id);
       setProfilesLoaded(true);
     };
-    load();
+    void Promise.resolve().then(load);
     const onStorage = (event: StorageEvent) => {
       if (event.key === CHARACTER_STORAGE_KEY || event.key === null) setCharacters(readCharacters());
       if (event.key === CHANNEL_STORAGE_KEY || event.key === null) {
