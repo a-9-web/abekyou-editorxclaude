@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   parseVoiceoverScript,
@@ -15,6 +15,9 @@ import {
   type GeminiPrebuiltVoice,
   type GeminiVoiceModel,
 } from '@/lib/studio/gemini-voice-constants';
+import type { VoiceoverHistoryRecord } from '@/lib/studio/voiceover-history-types';
+import VoiceoverAudioPlayer from '@/components/voiceover/VoiceoverAudioPlayer';
+import VoiceoverWorkspaceNav from '@/components/voiceover/VoiceoverWorkspaceNav';
 
 type GeminiModel = GeminiVoiceModel;
 type GeminiVoice = GeminiPrebuiltVoice;
@@ -114,12 +117,17 @@ export default function VoiceoverPage() {
   const [productionStatus, setProductionStatus] = useState('');
   const [productionError, setProductionError] = useState('');
   const [productionJobId, setProductionJobId] = useState<string | null>(null);
+  const [productionHistoryId, setProductionHistoryId] = useState<string | null>(null);
+  const [productionHistorySaved, setProductionHistorySaved] = useState<boolean | null>(null);
+  const savedProfilesRef = useRef<VoiceProfile[]>([DEFAULT_JOE]);
+  const historyLoadStartedRef = useRef(false);
 
   useEffect(() => {
     const loaded = readProfiles();
     // Hydrate the profile editor from localStorage after client mount.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setProfiles(loaded);
+    savedProfilesRef.current = loaded;
     const joe = loaded.find(profile => profile.id === 'joe') || loaded[0];
     setActiveProfileId(joe.id);
     setProfileName(joe.name);
@@ -140,6 +148,7 @@ export default function VoiceoverPage() {
   const selectedProfileName = profiles.find(profile => profile.id === activeProfileId)?.name || '';
   const profilesForPlanning = useMemo<VoiceoverCharacterProfile[]>(
     () => profiles.map(profile => ({
+      id: profile.id,
       name: profile.name,
       model: profile.model,
       voice: profile.voice,
@@ -164,6 +173,54 @@ export default function VoiceoverPage() {
   const chunkPlan = requestPlanState?.plan ?? null;
   const characterValidationMessage = requestPlanState?.error ?? '';
 
+  useEffect(() => {
+    if (!profilesLoaded || historyLoadStartedRef.current) return;
+    const generationId = new URLSearchParams(window.location.search).get('generation');
+    if (!generationId) return;
+    historyLoadStartedRef.current = true;
+    setProductionStatus('Loading the saved script, character profiles, and generated WAV…');
+    fetch('/api/voiceover/history?id=' + encodeURIComponent(generationId), { cache: 'no-store' })
+      .then(async response => {
+        const payload = await response.json().catch(() => ({}));
+        if (!response.ok || !payload.record) {
+          throw new Error(typeof payload.error === 'string' ? payload.error : 'Could not open this saved generation.');
+        }
+        return payload.record as VoiceoverHistoryRecord;
+      })
+      .then(record => {
+        const snapshots: VoiceProfile[] = record.voiceProfiles.map((profile, index) => ({
+          id: profile.id || 'history-' + index + '-' + profile.name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          name: profile.name,
+          model: profile.model,
+          voice: profile.voice,
+          style: profile.style,
+        }));
+        const availableProfiles = snapshots.length ? snapshots : savedProfilesRef.current;
+        const selected = availableProfiles.find(profile =>
+          profile.name.trim().toLowerCase() === record.selectedProfileName.trim().toLowerCase(),
+        ) || availableProfiles[0];
+        setScript(record.script);
+        setProfiles(availableProfiles);
+        setActiveProfileId(selected.id);
+        setProfileName(selected.name);
+        setModel(selected.model);
+        setVoice(selected.voice);
+        setStyle(selected.style);
+        setProductionUrl(record.outputUrl);
+        setProductionDuration(record.durationSeconds);
+        setProductionHistoryId(record.id);
+        setProductionHistorySaved(true);
+        setProductionJobId(null);
+        setProductionError('');
+        setProductionStatus('Opened saved generation from ' + new Date(record.createdAt).toLocaleString() + '. Its original WAV and script are preserved.');
+      })
+      .catch(error => {
+        setProductionError(error instanceof Error ? error.message : 'Could not open this saved generation.');
+        setProductionStatus('');
+      })
+;
+  }, [profilesLoaded]);
+
   const loadProfileIntoEditor = (profile: VoiceProfile) => {
     setActiveProfileId(profile.id);
     setProductionJobId(null);
@@ -171,8 +228,6 @@ export default function VoiceoverPage() {
     setModel(profile.model);
     setVoice(profile.voice);
     setStyle(profile.style);
-    setProductionUrl('');
-    setProductionDuration(null);
     setProductionStatus('');
     setProductionError('');
   };
@@ -202,15 +257,22 @@ export default function VoiceoverPage() {
     const next = profileMode === 'new'
       ? [...profiles, nextProfile]
       : profiles.map(item => item.id === nextProfile.id ? nextProfile : item);
+    const storedProfiles = savedProfilesRef.current;
+    const storedIndex = storedProfiles.findIndex(item => item.id === nextProfile.id);
+    const nextStored = storedIndex >= 0
+      ? storedProfiles.map(item => item.id === nextProfile.id ? nextProfile : item)
+      : [...storedProfiles, nextProfile];
+    if (nextStored.length > 30) {
+      setError('The saved character library is full. Remove a saved profile before adding another.');
+      return;
+    }
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextStored));
+      savedProfilesRef.current = nextStored;
       setProfiles(next);
       setProductionJobId(null);
       setActiveProfileId(nextProfile.id);
       setProfileMode('view');
-      setProductionUrl('');
-      setProductionDuration(null);
-      setProductionStatus('');
       setProductionError('');
       setError('');
       setStatus((profileMode === 'new' ? 'Created character: ' : 'Saved character: ') + cleanName);
@@ -226,9 +288,6 @@ export default function VoiceoverPage() {
     setVoice('Charon');
     setStyle('');
     setSampleUrl('');
-    setProductionUrl('');
-    setProductionDuration(null);
-    setProductionStatus('');
     setProductionError('');
     setProfileMode('new');
     setStatus('New character draft. Save it to add it to your saved characters.');
@@ -269,12 +328,11 @@ export default function VoiceoverPage() {
     const remaining = profiles.filter(profile => profile.id !== selected.id);
     const next = remaining.length ? remaining : [DEFAULT_JOE];
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      const storedNext = savedProfilesRef.current.filter(profile => profile.id !== selected.id);
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(storedNext));
+      savedProfilesRef.current = storedNext;
       setProfiles(next);
       setSampleUrl('');
-      setProductionUrl('');
-      setProductionDuration(null);
-      setProductionStatus('');
       setProductionError('');
       loadProfileIntoEditor(next[0]);
       setStatus(remaining.length
@@ -310,8 +368,6 @@ export default function VoiceoverPage() {
     setProductionBusy(true);
     setProductionError('');
     setProductionStatus('Abekyo optimized the script into ' + chunkPlan.chunks.length + ' ordered Gemini request(s). Preparing audio…');
-    setProductionUrl('');
-    setProductionDuration(null);
     try {
       const response = await fetch('/api/voiceover/production', {
         method: 'POST',
@@ -335,15 +391,18 @@ export default function VoiceoverPage() {
         throw new Error(typeof payload.error === 'string'
           ? payload.error : 'Gemini could not generate this voiceover.');
       }
-      setProductionJobId(null);
       setProductionUrl(payload.url);
       setProductionDuration(payload.durationSeconds);
+      setProductionHistoryId(typeof payload.historyId === 'string' ? payload.historyId : null);
+      setProductionHistorySaved(payload.historySaved === true);
+      setProductionJobId(payload.historySaved === true ? null : jobId);
       const reused = Number(payload.chunksReused) || 0;
       setProductionStatus(
         'Voiceover assembled successfully from ' + payload.speechRequests +
         ' minimum ordered Gemini request(s).' +
         (reused ? ' Resumed using ' + reused + ' previously generated chunk(s).' : '') +
-        ' One complete WAV was saved.',
+        ' One complete WAV was saved.' +
+        (payload.historySaved === true ? ' Generation saved to History.' : ' History could not be saved; retry once to store this completed output.'),
       );
     } catch (err) {
       setProductionError(err instanceof Error ? err.message : 'Voiceover generation failed.');
@@ -401,10 +460,7 @@ export default function VoiceoverPage() {
             <div className="text-[11px] uppercase tracking-[0.14em] text-slate-500">Script · Character · Narration</div>
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          <span className="rounded-full border border-violet-400/20 bg-violet-400/[0.06] px-3 py-1.5 text-xs text-violet-200">Gemini TTS</span>
-          <Link href="/" className="text-xs text-slate-400 hover:text-white">Project library</Link>
-        </div>
+        <VoiceoverWorkspaceNav active="generator" />
       </header>
 
       <div className="mx-auto max-w-[1440px] pt-8">
@@ -425,8 +481,6 @@ export default function VoiceoverPage() {
               </div>
               <button type="button" onClick={() => {
                 setScript(SAMPLE_SCRIPT);
-                setProductionUrl('');
-                setProductionDuration(null);
                 setProductionStatus('');
                 setProductionError('');
                 setProductionJobId(null);
@@ -440,8 +494,6 @@ export default function VoiceoverPage() {
               value={script}
               onChange={event => {
                 setScript(event.target.value);
-                setProductionUrl('');
-                setProductionDuration(null);
                 setProductionStatus('');
                 setProductionError('');
                 setProductionJobId(null);
@@ -496,10 +548,18 @@ export default function VoiceoverPage() {
               {productionError && <p role="alert" className="mt-3 rounded-lg border border-rose-400/20 bg-rose-400/[0.06] p-3 text-xs text-rose-200">{productionError}</p>}
               {productionUrl && <div className="mt-4 rounded-xl border border-emerald-400/20 bg-emerald-400/[0.05] p-3">
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-emerald-200">Voiceover ready · {durationLabel}</p>
-                  <a href={productionUrl} download="abekyo-voiceover.wav" className="text-xs font-semibold text-emerald-200 underline underline-offset-4">Download WAV</a>
+                  <div>
+                    <p className="text-xs font-semibold text-emerald-200">Saved voiceover · {durationLabel}</p>
+                    <p className="mt-1 text-[10px] text-slate-400">
+                      {productionHistorySaved ? 'This output is stored in generation history and stays available while you edit.' : 'Audio is ready; history storage needs one retry.'}
+                    </p>
+                  </div>
+                  {productionHistoryId && <Link href="/voiceover/history" className="text-xs font-semibold text-emerald-200 underline underline-offset-4">Open History</Link>}
                 </div>
-                <audio controls preload="none" src={productionUrl} className="w-full" />
+                <VoiceoverAudioPlayer src={productionUrl} />
+                {productionHistorySaved === false && (
+                  <p className="mt-2 text-xs text-amber-200">The audio is safe. Press Generate optimized voiceover again to save its history entry; Abekyo will reuse the completed audio rather than call Gemini again.</p>
+                )}
               </div>}
             </div>
 
@@ -651,8 +711,8 @@ export default function VoiceoverPage() {
         </div>
 
         <div className="mt-6 rounded-xl border border-amber-400/15 bg-amber-400/[0.04] p-4 text-xs leading-6 text-slate-400">
-          <strong className="text-amber-200">Production notes:</strong> Full-script narration is sent as one Gemini Interactions request. Voice directions become turn-level style metadata; pauses become inline vocal tags. The returned WAV is saved only after the complete response is received.
-          SFX and music remain non-spoken notes and are not mixed into the audio yet. Gemini does not return word-level acoustic alignment, so precise word-by-word subtitle timing is not available in this workspace yet.
+          <strong className="text-amber-200">Production notes:</strong> Abekyo optimizes consecutive dialogue chunks with at most two saved voices per Gemini request, then assembles one WAV in script order. Voice directions combine permanent profile instructions with temporary STYLE overrides. Completed generations are saved to History.
+          SFX and music remain non-spoken notes and are not mixed into the audio yet. Gemini does not return word-level acoustic alignment, so precise word-by-word subtitle timing is not available in this workspace yet. See <Link href="/voiceover/instructions" className="text-violet-200 underline underline-offset-4">Instructions</Link> for the complete script format.
         </div>
       </div>
     </main>

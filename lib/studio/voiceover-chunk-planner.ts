@@ -4,6 +4,7 @@ import { splitGeminiTtsText } from './gemini-voice-chunking';
 import type { ParsedVoiceoverScript } from './voiceover-script';
 
 export interface VoiceoverCharacterProfile {
+  id?: string;
   name: string;
   model: GeminiVoiceModel;
   voice: GeminiPrebuiltVoice;

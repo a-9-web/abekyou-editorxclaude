@@ -4,6 +4,7 @@ import { readFile, rm, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { POST } from '@/app/api/voiceover/production/route';
 import { POST as sceneProductionPOST } from '@/app/api/studio/voice-gemini-production/route';
+import { GET as voiceoverHistoryGET } from '@/app/api/voiceover/history/route';
 
 function wave(seconds = 0.1) {
   const samples = Math.floor(seconds * 24_000);
@@ -42,6 +43,11 @@ async function callScene(input: unknown) {
   }));
 }
 
+async function readHistory(id?: string) {
+  const suffix = id ? '?id=' + encodeURIComponent(id) : '';
+  return voiceoverHistoryGET(new NextRequest('http://localhost:3000/api/voiceover/history' + suffix));
+}
+
 beforeEach(() => {
   fakeNow += 30_000;
   vi.spyOn(Date, 'now').mockImplementation(() => fakeNow);
@@ -49,11 +55,12 @@ beforeEach(() => {
   provider.mockReset();
   vi.stubGlobal('fetch', provider);
 });
-afterEach(() => {
+afterEach(async () => {
   if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
   else process.env.GEMINI_API_KEY = originalKey;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  await rm(path.join(process.cwd(), '.studio-private', 'voiceover-history.json'), { force: true }).catch(() => {});
 });
 
 describe('full-script Gemini voiceover production API', () => {
@@ -206,7 +213,22 @@ describe('full-script Gemini voiceover production API', () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.speechRequests).toBe(1);
+    expect(body.historySaved).toBe(true);
+    expect(body.historyId).toBe(body.resumeJobId);
     expect(body.chunkPlan[0].speakers).toEqual(['Narrator', 'Friend']);
+
+    const historyResponse = await readHistory(body.historyId);
+    expect(historyResponse.status).toBe(200);
+    const historyBody = await historyResponse.json();
+    expect(historyBody.record).toMatchObject({
+      id: body.historyId,
+      script: '[VOICE: Narrator] Hello. [VOICE: Friend] Hi. [VOICE: Narrator] Let us go.',
+      selectedProfileName: 'Narrator',
+      outputUrl: body.url,
+      speechRequests: 1,
+    });
+    expect(historyBody.record.voiceProfiles.map((profile: { name: string }) => profile.name))
+      .toEqual(['Narrator', 'Friend']);
     const requestBody = JSON.parse(provider.mock.calls[0][1].body);
     expect(requestBody.generation_config.speech_config).toEqual({
       speakers: [

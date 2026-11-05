@@ -20,6 +20,11 @@ import {
 } from '@/lib/studio/voiceover-chunk-planner';
 import { assembleVoiceoverWav } from '@/lib/studio/voiceover-production';
 import { runGeminiKeyPool, GEMINI_KEY_INTERVAL_MS, type GeminiPoolResult } from '@/lib/studio/gemini-key-vault';
+import {
+  getVoiceoverHistoryEntry,
+  saveVoiceoverHistoryEntry,
+} from '@/lib/studio/voiceover-history';
+import type { VoiceoverHistoryRecord } from '@/lib/studio/voiceover-history-types';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -31,6 +36,7 @@ interface StoredVoiceoverJob {
   completed: boolean;
   durationSeconds?: number;
   size?: number;
+  historyRecord?: VoiceoverHistoryRecord;
 }
 
 function quotaError(pooled: GeminiPoolResult, model: string) {
@@ -71,6 +77,7 @@ function validProfileList(value: unknown): value is VoiceoverCharacterProfile[] 
   return value.every(item =>
     isRecord(item) &&
     typeof item.name === 'string' && item.name.trim().length > 0 && item.name.trim().length <= 60 &&
+    (item.id === undefined || (typeof item.id === 'string' && item.id.length <= 80)) &&
     typeof item.style === 'string' &&
     typeof item.model === 'string' && GEMINI_VOICE_MODELS.includes(item.model as GeminiVoiceModel) &&
     typeof item.voice === 'string' && GEMINI_PREBUILT_VOICES.includes(item.voice as typeof GEMINI_PREBUILT_VOICES[number]),
@@ -124,6 +131,7 @@ function successfulPayload(
   audioBlocks: number,
   chunksReused: number,
   jobId: string,
+  historySaved: boolean,
 ) {
   return {
     url,
@@ -141,7 +149,54 @@ function successfulPayload(
     chunksReused,
     chunkPlan: plan.chunks.map(chunkSummary),
     resumeJobId: jobId,
+    historyId: jobId,
+    historySaved,
+    ...(!historySaved ? {
+      historyWarning: 'The WAV was generated, but Abekyo could not save its history entry. Retry once to save it without regenerating completed chunks.',
+    } : {}),
     wordTimingStatus: 'unavailable',
+    provider: 'gemini',
+  };
+}
+
+function buildHistoryRecord(args: {
+  jobId: string;
+  script: string;
+  selectedProfileName: string;
+  profiles: VoiceoverCharacterProfile[];
+  url: string;
+  wavSize: number;
+  durationSeconds: number;
+  wordCount: number;
+  plan: ReturnType<typeof planVoiceoverChunks>;
+  providerAttempts: number;
+  audioBlocks: number;
+  chunksReused: number;
+}): VoiceoverHistoryRecord {
+  return {
+    id: args.jobId,
+    createdAt: new Date().toISOString(),
+    script: args.script,
+    selectedProfileName: args.selectedProfileName,
+    voiceProfiles: args.profiles.map(profile => ({
+      ...(profile.id ? { id: profile.id } : {}),
+      name: profile.name,
+      model: profile.model,
+      voice: profile.voice,
+      style: profile.style,
+    })),
+    outputUrl: args.url,
+    durationSeconds: args.durationSeconds,
+    size: args.wavSize,
+    wordCount: args.wordCount,
+    speechRequests: args.plan.chunks.length,
+    speechParts: args.plan.turnCount,
+    audioBlocks: args.audioBlocks,
+    estimatedInputTokens: args.plan.totalEstimatedTokens,
+    maxChunkEstimatedInputTokens: args.plan.maxChunkEstimatedTokens,
+    providerAttempts: args.providerAttempts,
+    chunksReused: args.chunksReused,
+    chunkPlan: args.plan.chunks.map(chunkSummary),
     provider: 'gemini',
   };
 }
@@ -192,6 +247,7 @@ export async function POST(request: NextRequest) {
       }, { status: 400 });
     }
     profiles = raw.voiceProfiles.map(profile => ({
+      ...(typeof profile.id === 'string' ? { id: profile.id } : {}),
       name: profile.name.trim(),
       model: profile.model,
       voice: profile.voice,
@@ -307,16 +363,46 @@ export async function POST(request: NextRequest) {
     const savedFinal = await readValidWav(finalPath);
     if (savedFinal) {
       const assembled = assembleVoiceoverWav([{ kind: 'audio', wav: savedFinal }]);
+      let priorHistory = await getVoiceoverHistoryEntry(jobId);
+      let historySaved = Boolean(priorHistory);
+      if (!priorHistory) {
+        try {
+          const pendingHistory = manifest.historyRecord ?? buildHistoryRecord({
+            jobId,
+            script,
+            selectedProfileName: selectedName,
+            profiles,
+            url: '/uploads/audio/' + finalFilename,
+            wavSize: savedFinal.length,
+            durationSeconds: assembled.durationSeconds,
+            wordCount: parsed.wordCount,
+            plan,
+            providerAttempts: 0,
+            audioBlocks: 0,
+            chunksReused: plan.chunks.length,
+          });
+          priorHistory = await saveVoiceoverHistoryEntry(pendingHistory);
+          historySaved = true;
+        } catch (error) {
+          console.warn('[voiceover/production] history save failed:', error);
+        }
+      }
+      if (historySaved && manifest.historyRecord) {
+        delete manifest.historyRecord;
+        await writeJsonAtomically(manifestPath, manifest);
+      }
+      if (!suppliedJobId && historySaved) await rm(jobDirectory, { recursive: true, force: true });
       return NextResponse.json(successfulPayload(
         '/uploads/audio/' + finalFilename,
         savedFinal,
         assembled.durationSeconds,
-        parsed.wordCount,
+        priorHistory?.wordCount ?? parsed.wordCount,
         plan,
-        0,
-        0,
-        plan.chunks.length,
+        priorHistory?.providerAttempts ?? 0,
+        priorHistory?.audioBlocks ?? 0,
+        priorHistory?.chunksReused ?? plan.chunks.length,
         jobId,
+        historySaved,
       ));
     }
     manifest.completed = false;
@@ -454,12 +540,42 @@ export async function POST(request: NextRequest) {
     manifest.completed = true;
     manifest.durationSeconds = assembled.durationSeconds;
     manifest.size = assembled.wav.length;
+    // Store the exact metadata alongside the completed file so a retry can
+    // repair a history-write failure without losing the original statistics.
+    const completedHistory = buildHistoryRecord({
+      jobId,
+      script,
+      selectedProfileName: selectedName,
+      profiles,
+      url: '/uploads/audio/' + finalFilename,
+      wavSize: assembled.wav.length,
+      durationSeconds: assembled.durationSeconds,
+      wordCount: parsed.wordCount,
+      plan,
+      providerAttempts,
+      audioBlocks,
+      chunksReused,
+    });
+    manifest.historyRecord = completedHistory;
     await writeJsonAtomically(manifestPath, manifest);
 
-    // The final WAV is durable. Keep the small manifest for idempotent retries,
-    // and remove duplicate intermediate audio to avoid doubling disk usage.
+    // Persist a generation only after the complete final WAV exists.
+    let historySaved = false;
+    try {
+      await saveVoiceoverHistoryEntry(completedHistory);
+      historySaved = true;
+    } catch (error) {
+      // The WAV remains successful. Retrying the same ID repairs history from
+      // the existing completed output without calling Gemini again.
+      console.warn('[voiceover/production] history save failed:', error);
+    }
+
     await Promise.all(chunkFiles.map(filename => rm(filename, { force: true })));
-    if (!suppliedJobId) await rm(jobDirectory, { recursive: true, force: true });
+    if (historySaved) {
+      delete manifest.historyRecord;
+      await writeJsonAtomically(manifestPath, manifest);
+    }
+    if (!suppliedJobId && historySaved) await rm(jobDirectory, { recursive: true, force: true });
 
     return NextResponse.json(successfulPayload(
       '/uploads/audio/' + finalFilename,
@@ -471,6 +587,7 @@ export async function POST(request: NextRequest) {
       audioBlocks,
       chunksReused,
       jobId,
+      historySaved,
     ));
   } catch (error) {
     const timeout = error instanceof Error && error.name === 'AbortError';
