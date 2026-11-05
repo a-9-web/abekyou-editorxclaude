@@ -115,14 +115,14 @@ export default function VoiceoverInstructionsPage() {
             </p>
             <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-black/20 p-3 font-mono text-xs leading-6 text-slate-300">{'[VOICE: Narrator]\nThe station was almost empty.\n\n[VOICE: Voicemail]\nPlease leave your message after the tone.\n\n[VOICE: Narrator]\nHe listened again.'}</pre>
             <p className="mt-3 text-sm leading-6 text-slate-400">
-              Do not write the character's whole permanent voice description after [VOICE:]. The marker selects a saved profile; it is not itself a voice description. Missing names are rejected before Gemini receives a request.
+              Do not write the character&apos;s whole permanent voice description after [VOICE:]. The marker selects a saved profile; it is not itself a voice description. Missing names are rejected before Gemini receives a request.
             </p>
           </section>
 
           <section className="liquid-glass-panel p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-white">3. [STYLE: ...] — temporary delivery direction</h2>
             <p className="mt-2 text-sm leading-6 text-slate-400">
-              STYLE changes how the active character delivers following dialogue. It does not select a voice or replace the saved base voice. The direction remains active until another STYLE marker changes it, [STYLE:] clears it, or a new VOICE marker switches characters (which resets the previous character's temporary style).
+              STYLE changes how the active character delivers following dialogue. It does not select a voice or replace the saved base voice. The direction remains active until another STYLE marker changes it, [STYLE:] clears it, or a new VOICE marker switches characters (which resets the previous character&apos;s temporary style).
             </p>
             <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-black/20 p-3 font-mono text-xs leading-6 text-slate-300">{'[VOICE: Narrator]\nThe door was still open.\n\n[STYLE: quieter, hesitant, almost whispering]\n*I thought you had left.*\n\n[STYLE: controlled anger, faster pace, clipped phrasing]\nYou said you would come back.\n\n[STYLE:]\nThe hallway fell silent.'}</pre>
             <p className="mt-3 text-sm leading-6 text-slate-400">
@@ -143,7 +143,7 @@ export default function VoiceoverInstructionsPage() {
           <section className="liquid-glass-panel p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-white">5. Pauses and scene separators</h2>
             <div className="space-y-3 text-sm leading-6 text-slate-400">
-              <p><strong className="text-slate-200">...</strong> inserts a short breath-pause cue (currently represented as approximately 0.6 seconds in Abekyo's plan).</p>
+              <p><strong className="text-slate-200">...</strong> inserts a short breath-pause cue (currently represented as approximately 0.6 seconds in Abekyo&apos;s plan).</p>
               <p><strong className="text-slate-200">---</strong> inserts a longer pause cue (currently represented as 1.2 seconds).</p>
               <p><strong className="text-slate-200">[SILENCE: 1.5s]</strong> requests a longer silence cue. Gemini controls the audible pause; it is not guaranteed to be exactly 1.5 seconds.</p>
             </div>
@@ -175,7 +175,7 @@ export default function VoiceoverInstructionsPage() {
           <section className="liquid-glass-panel p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-white">8. Current limitations to account for when writing</h2>
             <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-slate-400">
-              <li>Every character named in [VOICE: ...] must already have a saved profile in the browser's Character voice panel.</li>
+              <li>Every character named in [VOICE: ...] must already have a saved profile in the browser&apos;s Character voice panel.</li>
               <li>Each individual Gemini request uses one model. Profiles using different models cannot share a chunk.</li>
               <li>Pause cues are model-controlled; exact timed digital silence is not yet inserted at each in-script pause.</li>
               <li>SFX and music markers are notes only and are not mixed into the WAV.</li>

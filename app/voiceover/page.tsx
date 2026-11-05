@@ -178,7 +178,6 @@ export default function VoiceoverPage() {
     const generationId = new URLSearchParams(window.location.search).get('generation');
     if (!generationId) return;
     historyLoadStartedRef.current = true;
-    setProductionStatus('Loading the saved script, character profiles, and generated WAV…');
     fetch('/api/voiceover/history?id=' + encodeURIComponent(generationId), { cache: 'no-store' })
       .then(async response => {
         const payload = await response.json().catch(() => ({}));
@@ -217,8 +216,7 @@ export default function VoiceoverPage() {
       .catch(error => {
         setProductionError(error instanceof Error ? error.message : 'Could not open this saved generation.');
         setProductionStatus('');
-      })
-;
+      });
   }, [profilesLoaded]);
 
   const loadProfileIntoEditor = (profile: VoiceProfile) => {
