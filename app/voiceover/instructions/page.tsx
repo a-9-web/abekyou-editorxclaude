@@ -347,6 +347,103 @@ export default function VoiceoverInstructionsPage() {
           </p>
         </section>
 
+        <section className="liquid-glass-panel mb-5 p-4 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-semibold text-white">Saved character library</h2>
+              <p className="mt-1 text-xs text-slate-400">Live list from this browser’s Character voice profiles. It refreshes when characters are added or deleted in another tab, and whenever this page is reopened.</p>
+            </div>
+            <span className="rounded-full border border-white/10 px-3 py-1.5 text-[11px] text-slate-400">{characters.length} / 30 saved</span>
+          </div>
+          {characters.length ? (
+            <div className="mt-4 space-y-2">
+              {characters.map(character => (
+                <div key={character.id} className="rounded-lg border border-white/10 bg-black/15 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <strong className="text-sm text-white">{character.name}</strong>
+                    <span className="text-[11px] text-violet-200">Base voice · {character.voice}</span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">{character.model}</p>
+                  <p className="mt-2 whitespace-pre-wrap text-xs leading-5 text-slate-300">{character.style || 'No permanent voice instructions saved.'}</p>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="mt-4 rounded-lg border border-dashed border-white/10 p-4 text-xs leading-5 text-slate-500">
+              No saved character profiles were found. Create characters in the Gemini TTS page and their names, base voices, models, and permanent instructions will appear here automatically.
+            </p>
+          )}
+        </section>
+
+        <div className="space-y-5">
+          <section className="liquid-glass-panel p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-white">How Abekyo generates the voiceover</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-400">Abekyo parses the script into spoken turns and direction events, resolves each [VOICE: ...] marker against a saved character profile, and combines that profile’s permanent voice instructions with the active temporary [STYLE: ...] direction. It plans chronological chunks so each Gemini request contains no more than two distinct saved voices and one TTS model. Requests are generated sequentially; completed chunks can be reused on retry, and the returned WAV chunks are concatenated in original script order.</p>
+            <p className="mt-3 text-sm leading-6 text-slate-400">The primary configured model is <strong className="text-slate-200">Gemini 3.8 Flash TTS</strong> (<code>gemini-3.8-flash-tts</code>). A saved character can also be configured to use <code>gemini-3.8-flash-lite-tts</code>. Abekyo handles API orchestration and key selection; an AI scriptwriter only needs to produce supported script text.</p>
+          </section>
+
+          <section className="liquid-glass-panel p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-white">1. Character profiles: permanent voice identity</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-400">A saved character profile contains its exact name, Gemini base voice, TTS model, and permanent voice instructions. The permanent instructions should describe stable vocal identity: pitch and resonance, texture, accent or pronunciation guidance, natural pace, emotional baseline, and recording character.</p>
+            <p className="mt-3 text-sm leading-6 text-slate-400">Permanent instructions are attached to the saved profile and reused whenever that character is selected. This avoids rewriting identity in every script and helps maintain a recognizable recurring voice. Keep them stable; use STYLE for momentary changes.</p>
+          </section>
+
+          <section className="liquid-glass-panel p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-white">2. [VOICE: Character Name] — select a saved character</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-400">A VOICE marker switches the active speaker. The name must match a saved character, ignoring letter case. The speaker remains active until another VOICE marker appears. The marker selects a profile; it is not a place to write a voice description. An unknown name must be fixed before generation.</p>
+            <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-black/20 p-3 font-mono text-xs leading-6 text-slate-300">{'[VOICE: Narrator]\nThe station was almost empty.\n\n[VOICE: Voicemail]\nPlease leave your message after the tone.\n\n[VOICE: Narrator]\nHe listened again.'}</pre>
+          </section>
+
+          <section className="liquid-glass-panel p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-white">3. [STYLE: ...] — temporary delivery direction</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-400">STYLE changes how the active character delivers following speech. It does not select a voice or replace the saved base voice. It persists until another STYLE marker changes it, [STYLE:] clears it, or a new VOICE marker switches characters and resets the temporary override. Keep it specific and audible: emotion, intensity, pace, and texture. Avoid contradictory instructions.</p>
+            <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-black/20 p-3 font-mono text-xs leading-6 text-slate-300">{'[VOICE: Narrator]\nThe door was still open.\n\n[STYLE: quieter, hesitant, almost whispering]\n*I thought you had left.*\n\n[STYLE: controlled anger, faster pace, clipped phrasing]\nYou said you would come back.\n\n[STYLE:]\nThe hallway fell silent.'}</pre>
+          </section>
+
+          <section className="liquid-glass-panel p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-white">4. Spoken text, italics, and inline vocal cues</h2>
+            <div className="space-y-3 text-sm leading-6 text-slate-400">
+              <p>Normal text is spoken. Write the exact words in the order they should be heard; avoid square-bracket screenplay labels.</p>
+              <p><strong className="text-slate-200">Italics</strong> using *asterisks* or _underscores_ request a softer, closer register. They do not create a new character.</p>
+              <p><strong className="text-slate-200">Inline vocal cues</strong> such as &lt;gasp&gt;, &lt;sigh&gt;, &lt;pant&gt;, &lt;breath&gt;, and &lt;throat-clearing&gt; remain inline with speech sent to Gemini. Use them sparingly and only where the sound belongs.</p>
+            </div>
+            <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-black/20 p-3 font-mono text-xs leading-6 text-slate-300">{'[VOICE: Joe]\nI didn\'t expect to see you here. <gasp>\n\n[STYLE: softer, vulnerable, close]\n*I thought I had lost you.* <sigh>'}</pre>
+          </section>
+
+          <section className="liquid-glass-panel p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-white">5. Pauses and scene separators</h2>
+            <div className="space-y-3 text-sm leading-6 text-slate-400">
+              <p><strong className="text-slate-200">...</strong> requests a short breath/hesitation gap (approximately 600 ms in Abekyo’s current plan).</p>
+              <p><strong className="text-slate-200">---</strong> requests a longer scene pause (approximately 1.2 seconds in the current plan).</p>
+              <p><strong className="text-slate-200">[SILENCE: 1.5s]</strong> requests a longer model-controlled silence. Gemini determines the audible pause, so it is not guaranteed to be exact stopwatch timing.</p>
+            </div>
+            <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-black/20 p-3 font-mono text-xs leading-6 text-slate-300">{'The train disappeared into the fog...\n\nNo one spoke.\n\n---\n\n[VOICE: Narrator]\nBy morning, the platform was empty.'}</pre>
+          </section>
+
+          <section className="liquid-glass-panel p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-white">6. Non-spoken production notes</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-400">[SFX: ...] and [MUSIC: ...] are non-spoken production notes. The current voiceover generator does not mix sound effects or background music into the generated WAV. Camera directions and other unsupported bracketed notes are not spoken narration either; omit them unless needed by a separate production workflow.</p>
+          </section>
+
+          <section className="liquid-glass-panel p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-white">7. Multi-speaker chunking and output</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-400">Keep all dialogue chronological. Abekyo plans consecutive requests with at most two distinct saved voices and one model per request. A third voice or model change starts another chunk; long scripts may also split to stay within conservative local input budgets. Chunks are generated sequentially and concatenated into one WAV in source order. Do not group dialogue into separate character tracks or add artificial chunk markers.</p>
+          </section>
+
+          <section className="liquid-glass-panel p-4 sm:p-6">
+            <h2 className="text-lg font-semibold text-white">8. First-generation quality checklist and limitations</h2>
+            <ul className="list-disc space-y-2 pl-5 text-sm leading-6 text-slate-400">
+              <li>Use the requested language, audience, duration, facts, and selected channel brief; never invent factual claims.</li>
+              <li>Write one complete polished script with a clear hook, coherent emotional progression, strong transitions, and a purposeful ending.</li>
+              <li>Read for spoken cadence: fix breathless sentences, awkward names, unclear pronouns, repeated ideas, and unnatural dialogue.</li>
+              <li>Use only names in the live saved-character list. Permanent identity belongs in profiles; STYLE is temporary.</li>
+              <li>Pause durations are model-controlled rather than guaranteed exact digital silence.</li>
+              <li>SFX and music are not mixed into the WAV; word-level acoustic alignment is not provided by this workflow.</li>
+              <li>Abekyo does not infer missing dialogue, facts, or speaker assignments. Make the intended spoken content explicit.</li>
+            </ul>
+          </section>
+        </div>
+
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <Link href="/voiceover/history" className="rounded-lg border border-white/10 px-4 py-3 text-sm font-semibold text-slate-300 hover:bg-white/[0.05]">Open generation history</Link>
           <Link href="/voiceover" className="liquid-btn-primary px-4 py-3 text-sm font-semibold">Back to Gemini TTS</Link>
