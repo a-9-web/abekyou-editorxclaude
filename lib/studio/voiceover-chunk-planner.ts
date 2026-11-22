@@ -59,8 +59,9 @@ const MAX_DIALOGUE_TURN_CHARACTERS = 3_000;
 function styleFor(profileStyle: string, direction: string, soft: boolean): string {
   return [
     profileStyle.trim(),
-    direction.trim(),
-    soft ? 'Softer and more intimate delivery; preserve the same character voice.' : '',
+    direction.trim() ? 'Performance direction: ' + direction.trim() : '',
+    'Preserve the selected character voice identity, accent, pitch range, and vocal timbre. Change only the requested performance delivery.',
+    soft ? 'Use a softer, more intimate register without changing the character voice.' : '',
   ].filter(Boolean).join(' ');
 }
 
@@ -95,16 +96,27 @@ function buildDialogueTurns(
 
   const turns: VoiceoverDialogueTurn[] = [];
   let pendingPause = '';
+  let pendingTurn: VoiceoverDialogueTurn | null = null;
+
+  const flushTurn = () => {
+    if (!pendingTurn) return;
+    // Group first, then split only when the actual dialogue turn reaches the
+    // provider's per-turn safety budget. Physical source lines are not turns.
+    for (const text of splitGeminiTtsText(pendingTurn.text.trim(), MAX_DIALOGUE_TURN_CHARACTERS)) {
+      turns.push({ ...pendingTurn, text });
+    }
+    pendingTurn = null;
+  };
 
   const appendPause = (durationMs: number, pauseType: 'silence' | 'breath') => {
     if (!Number.isFinite(durationMs) || durationMs <= 0) return;
     const tag = pauseTag(durationMs, pauseType);
-    if (turns.length) {
-      const last = turns[turns.length - 1];
-      last.text = [last.text, tag].filter(Boolean).join(' ');
-    } else {
-      pendingPause = [pendingPause, tag].filter(Boolean).join(' ');
-    }
+    // A pause belongs in the current utterance when one is being assembled.
+    // Otherwise attach it to the preceding utterance; only leading pauses wait
+    // for the first speaker to begin.
+    const target = pendingTurn ?? turns[turns.length - 1];
+    if (target) target.text = [target.text, tag].filter(Boolean).join(' ');
+    else pendingPause = [pendingPause, tag].filter(Boolean).join(' ');
   };
 
   for (const segment of parsed.segments) {
@@ -128,23 +140,37 @@ function buildDialogueTurns(
       );
     }
 
+    const speakerKey = profile.name.trim().toLocaleLowerCase();
     const style = styleFor(profile.style, segment.styleDirection ?? '', segment.delivery === 'soft');
-    const textChunks = splitGeminiTtsText(segment.text.trim(), MAX_DIALOGUE_TURN_CHARACTERS);
-    for (let index = 0; index < textChunks.length; index++) {
-      const text = [index === 0 ? pendingPause : '', textChunks[index]].filter(Boolean).join(' ');
-      pendingPause = '';
-      turns.push({
-        speaker: profile.name,
-        speakerKey: profile.name.trim().toLocaleLowerCase(),
-        voice: profile.voice,
-        model: profile.model,
-        text,
-        style,
-        sourceLine: segment.sourceLine,
-      });
+    const segmentText = [pendingPause, segment.text.trim()].filter(Boolean).join(' ');
+    pendingPause = '';
+
+    const sameDialogueTurn = pendingTurn !== null &&
+      pendingTurn.speakerKey === speakerKey &&
+      pendingTurn.voice === profile.voice &&
+      pendingTurn.model === profile.model &&
+      pendingTurn.style === style;
+
+    if (sameDialogueTurn && pendingTurn) {
+      // Newlines and blank paragraphs are formatting, not a reason to reset
+      // the model's performance for an uninterrupted character monologue.
+      pendingTurn.text = [pendingTurn.text, segmentText].filter(Boolean).join(' ');
+      continue;
     }
+
+    flushTurn();
+    pendingTurn = {
+      speaker: profile.name,
+      speakerKey,
+      voice: profile.voice,
+      model: profile.model,
+      text: segmentText,
+      style,
+      sourceLine: segment.sourceLine,
+    };
   }
 
+  flushTurn();
   if (pendingPause && turns.length) {
     const last = turns[turns.length - 1];
     last.text = [last.text, pendingPause].filter(Boolean).join(' ');

@@ -35,6 +35,57 @@ describe('global voiceover chunk optimization', () => {
     ]);
   });
 
+  it('merges consecutive physical lines and blank paragraphs into one continuous same-speaker, same-style turn', () => {
+    const result = plan(
+      '[VOICE: Joe]\n[STYLE: calm, hesitant]\n' +
+      'I thought I had more time.\n' +
+      'I kept putting everything off.\n\n' +
+      'Eventually, I stopped trying.',
+    );
+
+    expect(result.turnCount).toBe(1);
+    expect(result.chunks).toHaveLength(1);
+    expect(result.chunks[0].turns).toHaveLength(1);
+    expect(result.chunks[0].turns[0]).toMatchObject({
+      speaker: 'Joe',
+      text: 'I thought I had more time. I kept putting everything off. Eventually, I stopped trying.',
+    });
+    expect(result.chunks[0].turns[0].style).toContain('Performance direction: calm, hesitant');
+    expect(result.chunks[0].turns[0].style).toContain('Preserve the selected character voice identity');
+  });
+
+  it('keeps true speaker changes and delivery changes as separate ordered turns', () => {
+    const result = plan(
+      '[VOICE: Joe]\n[STYLE: calm]\nFirst line.\nSecond line.\n' +
+      '[STYLE: angry, controlled]\nThird line.\n' +
+      '[VOICE: Friend]\n[STYLE: quiet concern]\nAre you okay?\n' +
+      '[VOICE: Joe]\n[STYLE: angry, controlled]\nI am fine.',
+    );
+
+    const turns = result.chunks.flatMap(chunk => chunk.turns);
+    expect(turns.map(turn => turn.speaker)).toEqual(['Joe', 'Joe', 'Friend', 'Joe']);
+    expect(turns.map(turn => turn.text)).toEqual([
+      'First line. Second line.',
+      'Third line.',
+      'Are you okay?',
+      'I am fine.',
+    ]);
+    expect(turns[0].style).toContain('Performance direction: calm');
+    expect(turns[1].style).toContain('Performance direction: angry, controlled');
+    expect(turns[2].style).toContain('Performance direction: quiet concern');
+  });
+
+  it('keeps inline pause cues inside the same continuous dialogue turn', () => {
+    const result = plan(
+      '[VOICE: Joe]\n[STYLE: reflective]\n' +
+      'I thought I had time. ... Then everything changed. [SILENCE: 1.2s] I kept going.',
+    );
+    expect(result.turnCount).toBe(1);
+    expect(result.chunks[0].turns[0].text).toBe(
+      'I thought I had time. <short pause> Then everything changed. <long pause> I kept going.',
+    );
+  });
+
   it('never creates a candidate containing three profiles, even when the third speaker appears briefly', () => {
     const result = plan(
       '[VOICE: Narrator] A. [VOICE: Joe] B. [VOICE: Friend] C. [VOICE: Joe] D.',
