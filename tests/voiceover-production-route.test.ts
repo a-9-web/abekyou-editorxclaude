@@ -102,8 +102,14 @@ describe('full-script Gemini voiceover production API', () => {
     expect(requestBody.input[0].type).toBe('user_input');
     expect(requestBody.input[0].content[0]).toMatchObject({
       type: 'text', text: 'First line. <long pause>',
-      annotations: [{ type: 'speech_metadata', style: 'Warm, grounded narrator' }],
     });
+    expect(requestBody.input[0].content[0].annotations[0]).toMatchObject({
+      type: 'speech_metadata',
+    });
+    expect(requestBody.input[0].content[0].annotations[0].style).toContain('Warm, grounded narrator');
+    expect(requestBody.input[0].content[0].annotations[0].style).toContain(
+      'Preserve the selected character voice identity, accent, pitch range, and vocal timbre.',
+    );
     expect(requestBody.input[0].content[1].text).toBe('Then softly.');
     expect(requestBody.input[0].content[1].annotations[0].style).toContain('quieter and more intimate');
     expect(requestBody.input[0].content[1].annotations[0].style).toContain('Softer and more intimate');
