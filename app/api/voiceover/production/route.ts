@@ -330,7 +330,7 @@ export async function POST(request: NextRequest) {
   const finalFilename = 'gemini-voiceover-' + jobId + '.wav';
   const finalPath = path.join(audioDirectory, finalFilename);
   const fingerprint = createHash('sha256')
-    .update(JSON.stringify({ script, profiles, selectedName, plannerVersion: 1 }))
+    .update(JSON.stringify({ script, profiles, selectedName, plannerVersion: 2 }))
     .digest('hex');
   await mkdir(jobDirectory, { recursive: true });
 
