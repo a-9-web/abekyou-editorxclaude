@@ -52,7 +52,9 @@ jobs:
           fi
 
       - name: Install dependencies
-        run: npm ci
+        # CI runners do not need the optional Linux CUDA execution provider.
+        # Keep ONNX Runtime's CPU support while avoiding its separate CUDA archive download.
+        run: npm ci --onnxruntime-node-install-cuda=skip
 
       # All checks below use `if: always()` so a single failure does not mask
       # the others. Each step's pass/fail is visible in the GitHub Actions UI.
