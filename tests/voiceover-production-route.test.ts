@@ -112,7 +112,9 @@ describe('full-script Gemini voiceover production API', () => {
     );
     expect(requestBody.input[0].content[1].text).toBe('Then softly.');
     expect(requestBody.input[0].content[1].annotations[0].style).toContain('quieter and more intimate');
-    expect(requestBody.input[0].content[1].annotations[0].style).toContain('Softer and more intimate');
+    expect(requestBody.input[0].content[1].annotations[0].style).toContain(
+      'Use a softer, more intimate register without changing the character voice.',
+    );
     expect(requestBody.response_format).toEqual({ type: 'audio' });
     expect(requestBody.generation_config.speech_config).toEqual([{ voice: 'Charon' }]);
 
