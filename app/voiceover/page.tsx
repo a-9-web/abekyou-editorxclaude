@@ -475,7 +475,7 @@ export default function VoiceoverPage() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-semibold text-white">01 · Script</h2>
-                <p className="mt-1 text-xs text-slate-500">Abekyo finds the minimum number of consecutive Gemini requests with at most two saved character voices per request, then assembles the WAV in script order.</p>
+                <p className="mt-1 text-xs text-slate-500">Consecutive lines from the same character and delivery style are grouped into one dialogue turn. Real speaker or style changes stay distinct; Abekyo then minimizes Gemini requests with at most two character voices per request.</p>
               </div>
               <button type="button" onClick={() => {
                 setScript(SAMPLE_SCRIPT);
