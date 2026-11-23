@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { deleteProject, ProjectStorageError, readProject, updateProject } from '@/lib/studio/project-fs';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 type Context={params:Promise<{slug:string}>};
-const local=(r:NextRequest)=>['localhost','127.0.0.1','::1'].includes(r.nextUrl.hostname.toLowerCase());
+const local = isLocalStudioRequest;
 function failure(err:unknown) {
   return err instanceof ProjectStorageError
     ? NextResponse.json({error:err.message},{status:err.status})
