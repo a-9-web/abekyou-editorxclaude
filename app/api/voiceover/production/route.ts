@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -202,7 +203,7 @@ function buildHistoryRecord(args: {
 }
 
 export async function POST(request: NextRequest) {
-  if (!['localhost', '127.0.0.1', '::1'].includes(request.nextUrl.hostname.toLowerCase())) {
+  if (!isLocalStudioRequest(request)) {
     return NextResponse.json({ error: 'Voiceover generation is available on localhost only.' }, { status: 403 });
   }
 
