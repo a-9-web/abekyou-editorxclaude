@@ -170,6 +170,7 @@ Abekyo-editor/
 | `npm run start` | Run the production server |
 | `npm run lint` | ESLint |
 | `npm test` | Run the Vitest suite — API-route integration tests (upload, render, validate), project-format validation, timeline / BGM / clip maths, Zustand stores, and React Testing Library smoke tests for the main editor panels |
+| `npm run test:voiceover` | Run the focused voiceover parser, planner, API, history, and local/LAN-access tests while iterating on narration. |
 | `npm run test:watch` | Vitest in watch mode |
 | `npm run test:coverage` | Run with v8 coverage report |
 | `npm run i18n:check` | Verify `messages/*.json` key parity and that every `t('…')` key referenced in code exists in the locales (run in CI) |
@@ -185,6 +186,7 @@ Copy `.env.example` to `.env.local` and adjust if needed. Every variable is opti
 |---|---|---|
 | `NEXT_PUBLIC_BASE_URL` | `http://localhost:3000` | Canonical URL generation in metadata, and absolute URL resolution inside `/api/render`. Set to your deployment URL in production. |
 | `NEXT_PUBLIC_GITHUB_URL` | _unset_ | Repository URL used by the landing-page GitHub buttons and footer links. When unset, those buttons are hidden so you never ship a dead placeholder link. |
+| `ABEKYO_ALLOW_LAN_ACCESS` | `false` | Set to `true` only to open the self-hosted app through a trusted private IPv4 LAN address. API requests must remain same-origin; this exposes unauthenticated local APIs to that trusted network. |
 | `RENDER_MAX_CONCURRENT` | `1` | Maximum simultaneous `/api/render` jobs. Remotion is heavy (Chromium + ffmpeg); raise only on beefy hardware. |
 | `RENDER_RATE_LIMIT_WINDOW_MS` | `600000` (10 min) | Per-IP sliding window length for `/api/render`. |
 | `RENDER_RATE_LIMIT_MAX` | `10` | Maximum `/api/render` requests per IP within the window. |
