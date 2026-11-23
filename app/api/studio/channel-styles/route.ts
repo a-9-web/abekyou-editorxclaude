@@ -1,4 +1,5 @@
 import { NextRequest,NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import {mkdir,readFile,rename,writeFile,rm} from 'node:fs/promises';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -6,7 +7,7 @@ import {DEFAULT_CHANNEL_STYLES,normalizeChannelStyles,type ChannelStyle} from '@
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 const store=path.join(process.cwd(),'public','storage','channel_styles.json');
-const local=(req:NextRequest)=>['localhost','127.0.0.1','::1'].includes(req.nextUrl.hostname.toLowerCase());
+const local = isLocalStudioRequest;
 async function load(){
   try {return normalizeChannelStyles(JSON.parse(await readFile(store,'utf8')).styles);}
   catch(err){
