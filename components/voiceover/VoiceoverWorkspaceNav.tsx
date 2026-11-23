@@ -6,12 +6,11 @@ interface VoiceoverWorkspaceNavProps {
   active: VoiceoverWorkspaceSection;
 }
 
-const links: Array<{ href: string; label: string; section: VoiceoverWorkspaceSection | 'library' }> = [
+const links: Array<{ href: string; label: string; section: VoiceoverWorkspaceSection }> = [
   { href: '/voiceover', label: 'Gemini TTS', section: 'generator' },
   { href: '/voiceover/history', label: 'History', section: 'history' },
   { href: '/voiceover/instructions', label: 'Instructions', section: 'instructions' },
   { href: '/voiceover/accounts', label: 'Gemini Accounts', section: 'accounts' },
-  { href: '/', label: 'Project library', section: 'library' },
 ];
 
 export default function VoiceoverWorkspaceNav({ active }: VoiceoverWorkspaceNavProps) {
