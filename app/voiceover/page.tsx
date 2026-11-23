@@ -33,6 +33,33 @@ interface VoiceProfile {
 
 type ProfileEditorMode = 'view' | 'edit' | 'new';
 
+type VoiceoverProgressPhase =
+  | 'preparing'
+  | 'waiting'
+  | 'generating'
+  | 'assembling'
+  | 'saving'
+  | 'completed'
+  | 'failed';
+
+interface VoiceoverProgress {
+  status: VoiceoverProgressPhase;
+  completedChunks: number;
+  chunkCount: number;
+  currentChunkIndex: number;
+  message: string;
+}
+
+const PROGRESS_PHASE_LABELS: Record<VoiceoverProgressPhase, string> = {
+  preparing: 'Preparing requests',
+  waiting: 'Waiting for Gemini',
+  generating: 'Generating audio',
+  assembling: 'Assembling WAV',
+  saving: 'Saving to History',
+  completed: 'Complete',
+  failed: 'Paused',
+};
+
 const STORAGE_KEY = 'abekyo.voiceover.profiles.v1';
 const DEFAULT_NARRATOR: VoiceProfile = {
   id: 'narrator',
@@ -132,6 +159,7 @@ export default function VoiceoverPage() {
   const [error, setError] = useState('');
   const [profileMode, setProfileMode] = useState<ProfileEditorMode>('view');
   const [productionBusy, setProductionBusy] = useState(false);
+  const [productionProgress, setProductionProgress] = useState<VoiceoverProgress | null>(null);
   const [productionUrl, setProductionUrl] = useState('');
   const [productionDuration, setProductionDuration] = useState<number | null>(null);
   const [productionStatus, setProductionStatus] = useState('');
@@ -261,6 +289,53 @@ export default function VoiceoverPage() {
         setProductionStatus('');
       });
   }, [profilesLoaded]);
+
+  useEffect(() => {
+    if (!productionBusy || !productionJobId) return;
+
+    const controller = new AbortController();
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const pollProgress = async () => {
+      try {
+        const response = await fetch(
+          '/api/voiceover/production?jobId=' + encodeURIComponent(productionJobId),
+          { cache: 'no-store', signal: controller.signal },
+        );
+        if (response.ok) {
+          const payload = await response.json().catch(() => ({}));
+          const validPhases: VoiceoverProgressPhase[] = [
+            'preparing', 'waiting', 'generating', 'assembling', 'saving', 'completed', 'failed',
+          ];
+          if (validPhases.includes(payload.status) &&
+              Number.isFinite(payload.completedChunks) &&
+              Number.isFinite(payload.chunkCount)) {
+            setProductionProgress({
+              status: payload.status,
+              completedChunks: Math.max(0, Number(payload.completedChunks)),
+              chunkCount: Math.max(0, Number(payload.chunkCount)),
+              currentChunkIndex: Math.max(0, Number(payload.currentChunkIndex) || 0),
+              message: typeof payload.message === 'string' ? payload.message : 'Generating voiceover…',
+            });
+          }
+        }
+      } catch (pollError) {
+        if (!(pollError instanceof Error && pollError.name === 'AbortError')) {
+          // Progress is supplementary; a missed poll must not interrupt synthesis.
+        }
+      }
+
+      if (!stopped) timer = setTimeout(pollProgress, 850);
+    };
+
+    void pollProgress();
+    return () => {
+      stopped = true;
+      controller.abort();
+      if (timer) clearTimeout(timer);
+    };
+  }, [productionBusy, productionJobId]);
 
   const loadProfileIntoEditor = (profile: VoiceProfile) => {
     setActiveProfileId(profile.id);
@@ -408,6 +483,13 @@ export default function VoiceoverPage() {
     setProductionJobId(jobId);
     setProductionBusy(true);
     setProductionError('');
+    setProductionProgress({
+      status: 'preparing',
+      completedChunks: 0,
+      chunkCount: chunkPlan.chunks.length,
+      currentChunkIndex: 0,
+      message: 'Preparing ' + chunkPlan.chunks.length + ' optimized Gemini request(s)…',
+    });
     setProductionStatus('Abekyo optimized the script into ' + chunkPlan.chunks.length + ' ordered Gemini request(s). Preparing audio…');
     try {
       const response = await fetch('/api/voiceover/production', {
@@ -426,12 +508,22 @@ export default function VoiceoverPage() {
         if (typeof payload.resumeJobId === 'string') setProductionJobId(payload.resumeJobId);
         const completed = Number.isInteger(payload.completedChunks) ? Number(payload.completedChunks) : 0;
         const total = Number.isInteger(payload.chunkCount) ? Number(payload.chunkCount) : chunkPlan.chunks.length;
+        setProductionProgress({
+          status: 'failed',
+          completedChunks: completed,
+          chunkCount: total,
+          currentChunkIndex: Math.min(total, completed + 1),
+          message: completed > 0
+            ? 'Paused after ' + completed + ' of ' + total + ' chunks. Retry to resume from the saved audio.'
+            : 'Generation paused. Your script and saved characters are unchanged.',
+        });
         if (completed > 0) {
           setProductionStatus(completed + ' of ' + total + ' audio chunks are saved. Retry generation to resume without regenerating those chunks.');
         }
         throw new Error(typeof payload.error === 'string'
           ? payload.error : 'Gemini could not generate this voiceover.');
       }
+      setProductionProgress(null);
       setProductionUrl(payload.url);
       setProductionDuration(payload.durationSeconds);
       setProductionHistoryId(typeof payload.historyId === 'string' ? payload.historyId : null);
@@ -447,6 +539,13 @@ export default function VoiceoverPage() {
       );
     } catch (err) {
       setProductionError(err instanceof Error ? err.message : 'Voiceover generation failed.');
+      setProductionProgress(current => ({
+        status: 'failed',
+        completedChunks: current?.completedChunks ?? 0,
+        chunkCount: current?.chunkCount ?? chunkPlan.chunks.length,
+        currentChunkIndex: current?.currentChunkIndex ?? 0,
+        message: current?.message || 'Generation paused. Retry to reuse any chunks already saved.',
+      }));
       setProductionStatus(current => current.includes('audio chunks are saved')
         ? current
         : 'Generation stopped. The job ID is retained; retry to reuse any chunks already saved.');
@@ -598,6 +697,79 @@ export default function VoiceoverPage() {
                 <p role="alert" className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] p-3 text-xs leading-5 text-amber-200">
                   {characterValidationMessage}
                 </p>
+              )}
+
+              {(productionBusy || productionProgress?.status === 'failed') && productionProgress && (
+                <section className="mt-4 rounded-xl border border-violet-400/20 bg-slate-950/55 p-4"
+                  aria-label="Voiceover generation progress" aria-live="polite">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {productionBusy ? (
+                        <span aria-hidden="true" className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-violet-300/25 border-t-violet-200" />
+                      ) : (
+                        <span aria-hidden="true" className="h-2 w-2 rounded-full bg-amber-300" />
+                      )}
+                      <p className="text-sm font-semibold text-white">
+                        {PROGRESS_PHASE_LABELS[productionProgress.status]}
+                      </p>
+                    </div>
+                    <span className="text-xs tabular-nums text-slate-300">
+                      {productionProgress.completedChunks} / {productionProgress.chunkCount} chunks
+                    </span>
+                  </div>
+
+                  <p className="mt-2 text-xs leading-5 text-slate-300">{productionProgress.message}</p>
+
+                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"
+                    role="progressbar"
+                    aria-label="Completed audio chunks"
+                    aria-valuemin={0}
+                    aria-valuemax={productionProgress.chunkCount || 1}
+                    aria-valuenow={productionProgress.completedChunks}
+                    aria-valuetext={productionProgress.completedChunks + ' of ' + productionProgress.chunkCount + ' audio chunks completed'}>
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-400 transition-[width] duration-500 ease-out"
+                      style={{
+                        width: (productionProgress.chunkCount
+                          ? Math.min(100, productionProgress.completedChunks / productionProgress.chunkCount * 100)
+                          : 0) + '%',
+                      }}
+                    />
+                  </div>
+
+                  <div className="mt-3 space-y-1.5">
+                    {chunkPlan?.chunks.map(chunk => {
+                      const done = chunk.index <= productionProgress.completedChunks;
+                      const active = chunk.index === productionProgress.currentChunkIndex &&
+                        (productionProgress.status === 'waiting' || productionProgress.status === 'generating');
+                      return (
+                        <div key={chunk.index}
+                          className={'flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-[11px] ' +
+                            (active ? 'bg-violet-400/[0.09] text-violet-100' : 'text-slate-400')}>
+                          <span className="flex min-w-0 items-center gap-2">
+                            <span aria-hidden="true" className={'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ' +
+                              (done ? 'border-emerald-400/40 bg-emerald-400/10 text-emerald-200' :
+                                active ? 'border-violet-300/40 bg-violet-400/10 text-violet-100' : 'border-white/10 text-slate-600')}>
+                              {done ? '✓' : active ? <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-200" /> : chunk.index}
+                            </span>
+                            <span className="truncate">Chunk {chunk.index} · {chunk.speakers.map(speaker => speaker.speaker).join(' + ')}</span>
+                          </span>
+                          <span className="shrink-0 font-medium">
+                            {done ? 'Complete' : active
+                              ? productionProgress.status === 'waiting' ? 'Waiting' : 'Generating'
+                              : 'Queued'}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {productionProgress.status === 'failed' && productionProgress.completedChunks > 0 && (
+                    <p className="mt-2 text-[11px] leading-5 text-emerald-200/90">
+                      Completed chunks are preserved. Retry will reuse them instead of spending Gemini requests again.
+                    </p>
+                  )}
+                </section>
               )}
 
               {productionStatus && <p role="status" className="mt-3 text-xs text-slate-300">{productionStatus}</p>}
