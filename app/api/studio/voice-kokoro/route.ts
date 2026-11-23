@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { randomUUID } from 'node:crypto';
@@ -16,7 +17,7 @@ let active = false;
  * The output is measured from WAV PCM data; no model key or remote voice API.
  */
 export async function POST(request: NextRequest) {
-  if (!['localhost','127.0.0.1','::1'].includes(request.nextUrl.hostname.toLowerCase())) {
+  if (!isLocalStudioRequest(request)) {
     return NextResponse.json({ error: 'Kokoro production synthesis is localhost-only.' }, { status: 403 });
   }
   let body: unknown;
