@@ -340,6 +340,7 @@ export default function VoiceoverPage() {
   const loadProfileIntoEditor = (profile: VoiceProfile) => {
     setActiveProfileId(profile.id);
     setProductionJobId(null);
+    setProductionProgress(null);
     setProfileName(profile.name);
     setModel(profile.model);
     setVoice(profile.voice);
@@ -405,6 +406,7 @@ export default function VoiceoverPage() {
     setStyle('');
     setSampleUrl('');
     setProductionError('');
+    setProductionProgress(null);
     setProfileMode('new');
     setStatus('New character draft. Save it to add it to your saved characters.');
     setError('');
@@ -638,9 +640,11 @@ export default function VoiceoverPage() {
                 setScript(SAMPLE_SCRIPT);
                 setProductionStatus('');
                 setProductionError('');
+                setProductionProgress(null);
                 setProductionJobId(null);
               }}
-                className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/[0.06]">
+                disabled={productionBusy}
+                className="rounded-lg border border-white/10 px-3 py-2 text-xs text-slate-300 hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40">
                 Load example
               </button>
             </div>
@@ -653,8 +657,9 @@ export default function VoiceoverPage() {
                 setProductionError('');
                 setProductionJobId(null);
               }}
+              disabled={productionBusy}
               spellCheck
-              className="studio-step-input min-h-[330px] w-full resize-y px-4 py-4 font-mono text-[13px] leading-7 text-slate-200"
+              className="studio-step-input min-h-[330px] w-full resize-y px-4 py-4 font-mono text-[13px] leading-7 text-slate-200 disabled:cursor-not-allowed disabled:opacity-70"
               placeholder={'Write your narration here…\n\n[VOICE: Narrator]\n[STYLE: quieter, more reflective]\n*This line is softer.*\n\n---\n\n[SFX: distant thunder]'}
             />
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
@@ -837,7 +842,7 @@ export default function VoiceoverPage() {
                   <h2 className="text-lg font-semibold text-white">02 · Character voice</h2>
                   <p className="mt-1 text-xs text-slate-500">Saved locally in this browser</p>
                 </div>
-                <button type="button" onClick={createProfile} disabled={!profilesLoaded || profileEditable || profiles.length >= 30}
+                <button type="button" onClick={createProfile} disabled={!profilesLoaded || profileEditable || profiles.length >= 30 || productionBusy}
                   className="rounded-lg border border-violet-400/25 px-3 py-2 text-xs font-semibold text-violet-200 hover:bg-violet-400/10 disabled:cursor-not-allowed disabled:opacity-40">
                   + New
                 </button>
@@ -851,7 +856,7 @@ export default function VoiceoverPage() {
                 <>
                   <label className="mb-1.5 block text-xs font-medium text-slate-400" htmlFor="saved-profile">Saved characters</label>
                   <select id="saved-profile" value={activeProfileId} onChange={event => selectProfile(event.target.value)}
-                    disabled={!profilesLoaded || profileEditable}
+                    disabled={!profilesLoaded || profileEditable || productionBusy}
                     className="studio-step-input mb-4 w-full px-3 py-3 text-sm">
                     {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}
                   </select>
@@ -888,11 +893,11 @@ export default function VoiceoverPage() {
 
               {profileMode === 'view' ? (
                 <div className="mt-4 space-y-2">
-                  <button type="button" onClick={startEditingProfile} disabled={!profilesLoaded || !activeProfileId}
+                  <button type="button" onClick={startEditingProfile} disabled={!profilesLoaded || !activeProfileId || productionBusy}
                     className="liquid-btn-primary w-full px-4 py-3 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50">
                     Edit selected character
                   </button>
-                  <button type="button" onClick={deleteSelectedProfile} disabled={!profilesLoaded}
+                  <button type="button" onClick={deleteSelectedProfile} disabled={!profilesLoaded || productionBusy}
                     className="w-full rounded-lg border border-rose-400/25 px-4 py-3 text-sm font-semibold text-rose-200 hover:bg-rose-400/[0.07] disabled:cursor-not-allowed disabled:opacity-40"
                     title="Delete this saved character">
                     Delete selected character
