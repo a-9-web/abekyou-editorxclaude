@@ -8,7 +8,7 @@ afterEach(() => {
 describe('createClientId', () => {
   it('uses crypto.randomUUID when the browser provides it', () => {
     const randomUUID = vi.fn(() => 'browser-generated-uuid');
-    vi.stubGlobal('crypto', { randomUUID });
+    vi.stubGlobal('crypto', { randomUUID } as unknown as Crypto);
 
     expect(createClientId()).toBe('browser-generated-uuid');
     expect(randomUUID).toHaveBeenCalledOnce();
@@ -19,7 +19,7 @@ describe('createClientId', () => {
       bytes.fill(0x2a);
       return bytes;
     });
-    vi.stubGlobal('crypto', { getRandomValues });
+    vi.stubGlobal('crypto', { getRandomValues } as unknown as Crypto);
 
     const id = createClientId();
 
