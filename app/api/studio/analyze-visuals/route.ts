@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { createHash } from 'node:crypto';
 import { validateVisualSuggestions } from '@/lib/studio/vision';
 import { validateVisionDirection } from '@/lib/studio/direction';
@@ -30,8 +31,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
  * "Analyze visuals". The key is read server-side; no secrets appear in the UI.
  */
 export async function POST(request: NextRequest) {
-  const hostname = request.nextUrl.hostname.toLowerCase();
-  if (!['localhost', '127.0.0.1', '::1'].includes(hostname)) {
+  if (!isLocalStudioRequest(request)) {
     return NextResponse.json({ error: 'Visual analysis runs only on localhost.' }, { status: 403 });
   }
 
