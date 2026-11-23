@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { createProject, listProjects, ProjectStorageError } from '@/lib/studio/project-fs';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
-const isLocal=(request:NextRequest)=>['localhost','127.0.0.1','::1'].includes(request.nextUrl.hostname.toLowerCase());
+const isLocal = isLocalStudioRequest;
 const fail=(err:unknown)=>err instanceof ProjectStorageError
   ? NextResponse.json({error:err.message},{status:err.status})
   : NextResponse.json({error:'Project storage is temporarily unavailable.'},{status:500});
