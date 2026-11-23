@@ -1,6 +1,6 @@
 import Link from 'next/link';
 
-type VoiceoverWorkspaceSection = 'generator' | 'history' | 'instructions';
+type VoiceoverWorkspaceSection = 'generator' | 'history' | 'instructions' | 'accounts';
 
 interface VoiceoverWorkspaceNavProps {
   active: VoiceoverWorkspaceSection;
@@ -10,6 +10,7 @@ const links: Array<{ href: string; label: string; section: VoiceoverWorkspaceSec
   { href: '/voiceover', label: 'Gemini TTS', section: 'generator' },
   { href: '/voiceover/history', label: 'History', section: 'history' },
   { href: '/voiceover/instructions', label: 'Instructions', section: 'instructions' },
+  { href: '/voiceover/accounts', label: 'Gemini Accounts', section: 'accounts' },
   { href: '/', label: 'Project library', section: 'library' },
 ];
 
