@@ -4,7 +4,7 @@ const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1']);
 
 function isPrivateIpv4(hostname: string): boolean {
   const parts = hostname.split('.');
-  if (parts.length !== 4 || parts.some(part => !/^\\d{1,3}$/.test(part))) return false;
+  if (parts.length !== 4 || parts.some(part => !/^\d{1,3}$/.test(part))) return false;
   const octets = parts.map(Number);
   if (octets.some(value => value < 0 || value > 255)) return false;
   const [first, second] = octets;
