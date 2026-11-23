@@ -18,6 +18,7 @@ import {
 import type { VoiceoverHistoryRecord } from '@/lib/studio/voiceover-history-types';
 import VoiceoverAudioPlayer from '@/components/voiceover/VoiceoverAudioPlayer';
 import VoiceoverWorkspaceNav from '@/components/voiceover/VoiceoverWorkspaceNav';
+import { createClientId } from '@/lib/utils/client-id';
 
 type GeminiModel = GeminiVoiceModel;
 type GeminiVoice = GeminiPrebuiltVoice;
@@ -284,7 +285,7 @@ export default function VoiceoverPage() {
       return;
     }
     const nextProfile: VoiceProfile = {
-      id: profileMode === 'new' ? crypto.randomUUID() : activeProfileId,
+      id: profileMode === 'new' ? createClientId() : activeProfileId,
       name: cleanName,
       model,
       voice,
@@ -403,7 +404,7 @@ export default function VoiceoverPage() {
       setProductionError(characterValidationMessage || 'Abekyo could not create a valid ordered chunk plan.');
       return;
     }
-    const jobId = productionJobId || crypto.randomUUID();
+    const jobId = productionJobId || createClientId();
     setProductionJobId(jobId);
     setProductionBusy(true);
     setProductionError('');
