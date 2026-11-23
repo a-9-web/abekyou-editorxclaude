@@ -24,7 +24,7 @@
     "mcp": "node scripts/mcp-server.mjs",
     "remotion:studio": "remotion studio",
     "remotion:render": "remotion render",
-    "test:voiceover": "vitest run tests/local-studio-access.test.ts tests/voiceover-chunk-planner.test.ts tests/voiceover-production-route.test.ts tests/voiceover-history.test.ts tests/voiceover-single-request.test.ts tests/studio-voiceover-script.test.ts"
+    "test:voiceover": "vitest run tests/local-studio-access.test.ts tests/voiceover-page.test.tsx tests/voiceover-chunk-planner.test.ts tests/voiceover-production-route.test.ts tests/voiceover-history.test.ts tests/voiceover-single-request.test.ts tests/studio-voiceover-script.test.ts"
   },
   "dependencies": {
     "@remotion/bundler": "^4.0.0",
