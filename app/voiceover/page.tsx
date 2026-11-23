@@ -33,9 +33,9 @@ interface VoiceProfile {
 type ProfileEditorMode = 'view' | 'edit' | 'new';
 
 const STORAGE_KEY = 'abekyo.voiceover.profiles.v1';
-const DEFAULT_JOE: VoiceProfile = {
-  id: 'joe',
-  name: 'Joe',
+const DEFAULT_NARRATOR: VoiceProfile = {
+  id: 'narrator',
+  name: 'Narrator',
   model: 'gemini-3.8-flash-tts',
   voice: 'Charon',
   style: 'Deep, warm, grounded, contemplative, slightly melancholic male narrator. Intimate and honest, never an announcer. Speak slowly at 0.85–0.90x with deliberate phrasing, soft breaths before weighty lines, gentle downward clause endings. Close-mic, dry studio sound, no echo.',
@@ -70,16 +70,34 @@ const VOICE_DESCRIPTIONS: Record<GeminiVoice, string> = {
 function readProfiles(): VoiceProfile[] {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(STORAGE_KEY) || 'null');
-    if (!Array.isArray(parsed)) return [DEFAULT_JOE];
+    if (!Array.isArray(parsed)) return [DEFAULT_NARRATOR];
     const valid = parsed.filter((item): item is VoiceProfile =>
       !!item && typeof item === 'object' &&
       typeof item.id === 'string' && typeof item.name === 'string' &&
       (item.model === 'gemini-3.8-flash-tts' || item.model === 'gemini-3.8-flash-lite-tts') &&
       VOICES.includes(item.voice) && typeof item.style === 'string',
     ).slice(0, 30);
-    return valid.length ? valid : [DEFAULT_JOE];
+    if (!valid.length) return [DEFAULT_NARRATOR];
+
+    const hasNarrator = valid.some(profile => profile.name.trim().toLocaleLowerCase() === 'narrator');
+    if (hasNarrator) return valid;
+
+    // Migrate the former built-in Joe profile without losing its chosen
+    // Gemini voice or permanent instructions.
+    const legacyDefault = valid.findIndex(profile =>
+      profile.id === 'joe' && profile.name.trim().toLocaleLowerCase() === 'joe',
+    );
+    if (legacyDefault >= 0) {
+      return valid.map((profile, index) => index === legacyDefault
+        ? { ...profile, id: 'narrator', name: 'Narrator' }
+        : profile,
+      );
+    }
+
+    // Keep existing characters and add the intended default when there is room.
+    return valid.length < 30 ? [DEFAULT_NARRATOR, ...valid] : valid;
   } catch {
-    return [DEFAULT_JOE];
+    return [DEFAULT_NARRATOR];
   }
 }
 
@@ -98,14 +116,14 @@ function eventClass(segment: VoiceoverScriptSegment): string {
 
 export default function VoiceoverPage() {
   const [script, setScript] = useState(SAMPLE_SCRIPT);
-  const [profiles, setProfiles] = useState<VoiceProfile[]>([DEFAULT_JOE]);
+  const [profiles, setProfiles] = useState<VoiceProfile[]>([DEFAULT_NARRATOR]);
   const [profilesLoaded, setProfilesLoaded] = useState(false);
   const [profileLoadError, setProfileLoadError] = useState('');
-  const [activeProfileId, setActiveProfileId] = useState('joe');
-  const [profileName, setProfileName] = useState(DEFAULT_JOE.name);
-  const [model, setModel] = useState<GeminiModel>(DEFAULT_JOE.model);
-  const [voice, setVoice] = useState<GeminiVoice>(DEFAULT_JOE.voice);
-  const [style, setStyle] = useState(DEFAULT_JOE.style);
+  const [activeProfileId, setActiveProfileId] = useState('narrator');
+  const [profileName, setProfileName] = useState(DEFAULT_NARRATOR.name);
+  const [model, setModel] = useState<GeminiModel>(DEFAULT_NARRATOR.model);
+  const [voice, setVoice] = useState<GeminiVoice>(DEFAULT_NARRATOR.voice);
+  const [style, setStyle] = useState(DEFAULT_NARRATOR.style);
   const [previewText, setPreviewText] = useState('The truth is, some things only become clear when everything gets quiet.');
   const [sampleUrl, setSampleUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -120,32 +138,37 @@ export default function VoiceoverPage() {
   const [productionJobId, setProductionJobId] = useState<string | null>(null);
   const [productionHistoryId, setProductionHistoryId] = useState<string | null>(null);
   const [productionHistorySaved, setProductionHistorySaved] = useState<boolean | null>(null);
-  const savedProfilesRef = useRef<VoiceProfile[]>([DEFAULT_JOE]);
+  const savedProfilesRef = useRef<VoiceProfile[]>([DEFAULT_NARRATOR]);
   const historyLoadStartedRef = useRef(false);
 
   useEffect(() => {
     try {
       const loaded = readProfiles();
+      // Persist first-load defaults and one-time migrations so Instructions
+      // always sees the same live character library as the generator.
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
       // Hydrate the profile editor from localStorage after client mount.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setProfiles(loaded);
       savedProfilesRef.current = loaded;
-      const joe = loaded.find(profile => profile.id === 'joe') || loaded[0];
-      setActiveProfileId(joe.id);
-      setProfileName(joe.name);
-      setModel(joe.model);
-      setVoice(joe.voice);
-      setStyle(joe.style);
+      const defaultProfile = loaded.find(profile =>
+        profile.id === 'narrator' || profile.name.trim().toLocaleLowerCase() === 'narrator',
+      ) || loaded[0];
+      setActiveProfileId(defaultProfile.id);
+      setProfileName(defaultProfile.name);
+      setModel(defaultProfile.model);
+      setVoice(defaultProfile.voice);
+      setStyle(defaultProfile.style);
       setProfileLoadError('');
     } catch (loadError) {
       // Keep a usable built-in voice if browser storage is unexpectedly unavailable.
-      savedProfilesRef.current = [DEFAULT_JOE];
-      setProfiles([DEFAULT_JOE]);
-      setActiveProfileId(DEFAULT_JOE.id);
-      setProfileName(DEFAULT_JOE.name);
-      setModel(DEFAULT_JOE.model);
-      setVoice(DEFAULT_JOE.voice);
-      setStyle(DEFAULT_JOE.style);
+      savedProfilesRef.current = [DEFAULT_NARRATOR];
+      setProfiles([DEFAULT_NARRATOR]);
+      setActiveProfileId(DEFAULT_NARRATOR.id);
+      setProfileName(DEFAULT_NARRATOR.name);
+      setModel(DEFAULT_NARRATOR.model);
+      setVoice(DEFAULT_NARRATOR.voice);
+      setStyle(DEFAULT_NARRATOR.style);
       setProfileLoadError(
         loadError instanceof Error
           ? 'Saved characters could not be restored: ' + loadError.message
@@ -343,15 +366,16 @@ export default function VoiceoverPage() {
     if (!window.confirm('Delete the saved voice "' + selected.name + '"? This cannot be undone.')) return;
 
     const remaining = profiles.filter(profile => profile.id !== selected.id);
-    const next = remaining.length ? remaining : [DEFAULT_JOE];
+    const next = remaining.length ? remaining : [DEFAULT_NARRATOR];
     try {
-      const storedNext = savedProfilesRef.current.filter(profile => profile.id !== selected.id);
+      const storedRemaining = savedProfilesRef.current.filter(profile => profile.id !== selected.id);
+      const storedNext = storedRemaining.length ? storedRemaining : [DEFAULT_NARRATOR];
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(storedNext));
       savedProfilesRef.current = storedNext;
-      setProfiles(next);
+      setProfiles(storedNext);
       setSampleUrl('');
       setProductionError('');
-      loadProfileIntoEditor(next[0]);
+      loadProfileIntoEditor(storedNext[0]);
       setStatus(remaining.length
         ? 'Deleted saved character: ' + selected.name
         : 'Deleted saved character: ' + selected.name + '. Restored the built-in default voice.');
