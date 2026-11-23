@@ -6,12 +6,6 @@ import { mkdir, rename, rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { readProject, ProjectStorageError } from '@/lib/studio/project-fs';
 import { studioExportTarget } from '@/lib/studio/export-target';
-import { bundle } from '@remotion/bundler';
-import {
-  selectComposition,
-  renderMedia,
-  makeCancelSignal,
-} from '@remotion/renderer';
 
 // Remotion throws this exact message from renderMedia() when its cancelSignal
 // fires. The helper `isUserCancelledRender` is internal (not re-exported from
@@ -306,6 +300,12 @@ export async function POST(request: NextRequest) {
       };
 
       try {
+        // Defer the heavy Remotion server modules until a validated render request
+        // actually starts. Other API routes and normal page requests do not load them.
+        const [{ bundle }, { selectComposition, renderMedia, makeCancelSignal }] = await Promise.all([
+          import('@remotion/bundler'),
+          import('@remotion/renderer'),
+        ]);
         if (studioTarget) await mkdir(studioTarget.directory,{recursive:true});
         send({
           type: 'progress',
