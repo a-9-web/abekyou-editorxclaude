@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { adoptMedia, ProjectStorageError, readProject } from '@/lib/studio/project-fs';
 
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 type Context={params:Promise<{slug:string}>};
 export async function POST(request:NextRequest,{params}:Context) {
-  if (!['localhost','127.0.0.1','::1'].includes(request.nextUrl.hostname.toLowerCase()))
+  if (!isLocalStudioRequest(request))
     return NextResponse.json({error:'Localhost only.'},{status:403});
   const slug=(await params).slug;
   let value:unknown;
