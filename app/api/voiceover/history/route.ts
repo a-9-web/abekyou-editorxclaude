@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import {
   getVoiceoverHistoryEntry,
   listVoiceoverHistory,
@@ -7,9 +8,7 @@ import {
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-function isLocalhost(request: NextRequest): boolean {
-  return ['localhost', '127.0.0.1', '::1'].includes(request.nextUrl.hostname.toLowerCase());
-}
+const isLocalhost = isLocalStudioRequest;
 
 export async function GET(request: NextRequest) {
   if (!isLocalhost(request)) {
