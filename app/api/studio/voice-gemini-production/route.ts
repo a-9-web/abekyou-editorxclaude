@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
@@ -20,7 +21,7 @@ export const dynamic = 'force-dynamic';
  * Word timings are ESTIMATED; Gemini 3.8 does not supply per-word acoustic boundaries.
  */
 export async function POST(request: NextRequest) {
-  if (!['localhost', '127.0.0.1', '::1'].includes(request.nextUrl.hostname.toLowerCase())) {
+  if (!isLocalStudioRequest(request)) {
     return NextResponse.json({ error: 'Localhost only.' }, { status: 403 });
   }
   let input: unknown;
