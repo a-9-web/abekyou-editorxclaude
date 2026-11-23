@@ -655,6 +655,7 @@ export default function VoiceoverPage() {
                 setScript(event.target.value);
                 setProductionStatus('');
                 setProductionError('');
+                setProductionProgress(null);
                 setProductionJobId(null);
               }}
               disabled={productionBusy}
@@ -725,13 +726,13 @@ export default function VoiceoverPage() {
 
                   <p className="mt-2 text-xs leading-5 text-slate-300">{productionProgress.message}</p>
 
-                  <div className="mt-3 h-2 overflow-hidden rounded-full bg-white/10"
+                  <div className="relative mt-3 h-2 overflow-hidden rounded-full bg-white/10"
                     role="progressbar"
                     aria-label="Completed audio chunks"
                     aria-valuemin={0}
                     aria-valuemax={productionProgress.chunkCount || 1}
                     aria-valuenow={productionProgress.completedChunks}
-                    aria-valuetext={productionProgress.completedChunks + ' of ' + productionProgress.chunkCount + ' audio chunks completed'}>
+                    aria-valuetext={productionProgress.completedChunks + ' of ' + productionProgress.chunkCount + ' audio chunks completed; ' + PROGRESS_PHASE_LABELS[productionProgress.status]}>
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-400 transition-[width] duration-500 ease-out"
                       style={{
@@ -740,6 +741,20 @@ export default function VoiceoverPage() {
                           : 0) + '%',
                       }}
                     />
+                    {productionBusy && (productionProgress.status === 'waiting' || productionProgress.status === 'generating') && (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 animate-pulse bg-violet-200/15"
+                        style={{
+                          left: (productionProgress.chunkCount
+                            ? Math.min(100, productionProgress.completedChunks / productionProgress.chunkCount * 100)
+                            : 0) + '%',
+                          width: (productionProgress.chunkCount
+                            ? Math.max(0, 100 - productionProgress.completedChunks / productionProgress.chunkCount * 100)
+                            : 100) + '%',
+                        }}
+                      />
+                    )}
                   </div>
 
                   <div className="mt-3 space-y-1.5">
