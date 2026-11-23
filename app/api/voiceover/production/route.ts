@@ -30,11 +30,25 @@ import type { VoiceoverHistoryRecord } from '@/lib/studio/voiceover-history-type
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
+type VoiceoverProgressPhase =
+  | 'preparing'
+  | 'waiting'
+  | 'generating'
+  | 'assembling'
+  | 'saving'
+  | 'completed'
+  | 'failed';
+
 interface StoredVoiceoverJob {
   version: 1;
   fingerprint: string;
   chunkCount: number;
   completed: boolean;
+  status?: VoiceoverProgressPhase;
+  completedChunks?: number;
+  currentChunkIndex?: number;
+  message?: string;
+  updatedAt?: string;
   durationSeconds?: number;
   size?: number;
   historyRecord?: VoiceoverHistoryRecord;
@@ -100,6 +114,17 @@ async function writeJsonAtomically(filename: string, value: unknown) {
   const temporary = filename + '.tmp';
   await writeFile(temporary, JSON.stringify(value), 'utf8');
   await rename(temporary, filename);
+}
+
+async function persistJobProgress(
+  manifestPath: string,
+  manifest: StoredVoiceoverJob,
+  progress: Partial<Pick<StoredVoiceoverJob,
+    'status' | 'completedChunks' | 'currentChunkIndex' | 'message'
+  >>,
+) {
+  Object.assign(manifest, progress, { updatedAt: new Date().toISOString() });
+  await writeJsonAtomically(manifestPath, manifest);
 }
 
 async function readValidWav(filename: string): Promise<Buffer | null> {
@@ -200,6 +225,62 @@ function buildHistoryRecord(args: {
     chunkPlan: args.plan.chunks.map(chunkSummary),
     provider: 'gemini',
   };
+}
+
+export async function GET(request: NextRequest) {
+  if (!isLocalStudioRequest(request)) {
+    return NextResponse.json({ error: 'Voiceover progress is available on localhost only.' }, { status: 403 });
+  }
+
+  const jobId = request.nextUrl.searchParams.get('jobId') || '';
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(jobId)) {
+    return NextResponse.json({ error: 'The voiceover progress identifier is invalid.' }, { status: 400 });
+  }
+
+  const manifestPath = path.join(
+    process.cwd(), '.studio-private', 'voiceover-jobs', jobId, 'manifest.json',
+  );
+  try {
+    const parsed: unknown = JSON.parse(await readFile(manifestPath, 'utf8'));
+    if (!isRecord(parsed) || parsed.version !== 1 ||
+        typeof parsed.chunkCount !== 'number' || typeof parsed.completed !== 'boolean') {
+      return NextResponse.json({ error: 'The saved voiceover progress state is damaged.' }, { status: 409 });
+    }
+
+    const phases: VoiceoverProgressPhase[] = [
+      'preparing', 'waiting', 'generating', 'assembling', 'saving', 'completed', 'failed',
+    ];
+    const status = phases.includes(parsed.status as VoiceoverProgressPhase)
+      ? parsed.status as VoiceoverProgressPhase
+      : parsed.completed ? 'completed' : 'preparing';
+    const chunkCount = Math.max(0, Math.floor(parsed.chunkCount));
+    const completedChunks = Math.min(
+      chunkCount,
+      Math.max(0, Math.floor(typeof parsed.completedChunks === 'number' ? parsed.completedChunks : 0)),
+    );
+
+    return NextResponse.json({
+      jobId,
+      status,
+      completedChunks,
+      chunkCount,
+      currentChunkIndex: Math.max(
+        0, Math.min(chunkCount, Math.floor(
+          typeof parsed.currentChunkIndex === 'number' ? parsed.currentChunkIndex : 0,
+        )),
+      ),
+      message: typeof parsed.message === 'string' ? parsed.message : 'Preparing voiceover…',
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
+    }, {
+      headers: { 'Cache-Control': 'no-store, max-age=0' },
+    });
+  } catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return NextResponse.json({ error: 'Voiceover progress is not available yet.' }, { status: 404 });
+    }
+    console.error('[voiceover/production] progress read failed:', error);
+    return NextResponse.json({ error: 'Could not read voiceover progress.' }, { status: 500 });
+  }
 }
 
 export async function POST(request: NextRequest) {
@@ -356,11 +437,27 @@ export async function POST(request: NextRequest) {
     if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
       return NextResponse.json({ error: 'Could not read the saved voiceover job state.', code: 'JOB_STATE_READ_FAILED' }, { status: 500 });
     }
-    manifest = { version: 1, fingerprint, chunkCount: plan.chunks.length, completed: false };
+    manifest = {
+      version: 1,
+      fingerprint,
+      chunkCount: plan.chunks.length,
+      completed: false,
+      status: 'preparing',
+      completedChunks: 0,
+      currentChunkIndex: 0,
+      message: 'Preparing optimized Gemini requests…',
+      updatedAt: new Date().toISOString(),
+    };
     await writeJsonAtomically(manifestPath, manifest);
   }
 
   if (manifest.completed) {
+    await persistJobProgress(manifestPath, manifest, {
+      status: 'saving',
+      completedChunks: plan.chunks.length,
+      currentChunkIndex: plan.chunks.length,
+      message: 'Restoring the completed WAV and checking History…',
+    });
     const savedFinal = await readValidWav(finalPath);
     if (savedFinal) {
       const assembled = assembleVoiceoverWav([{ kind: 'audio', wav: savedFinal }]);
@@ -390,8 +487,15 @@ export async function POST(request: NextRequest) {
       }
       if (historySaved && manifest.historyRecord) {
         delete manifest.historyRecord;
-        await writeJsonAtomically(manifestPath, manifest);
       }
+      await persistJobProgress(manifestPath, manifest, {
+        status: 'completed',
+        completedChunks: plan.chunks.length,
+        currentChunkIndex: plan.chunks.length,
+        message: historySaved
+          ? 'Voiceover is complete and saved to History.'
+          : 'Voiceover audio is ready; History needs a retry.',
+      });
       if (!suppliedJobId && historySaved) await rm(jobDirectory, { recursive: true, force: true });
       return NextResponse.json(successfulPayload(
         '/uploads/audio/' + finalFilename,
@@ -412,6 +516,15 @@ export async function POST(request: NextRequest) {
     await writeJsonAtomically(manifestPath, manifest);
   }
 
+  if (!manifest.completed) {
+    await persistJobProgress(manifestPath, manifest, {
+      status: 'preparing',
+      completedChunks: 0,
+      currentChunkIndex: 0,
+      message: 'Checking previously completed audio chunks…',
+    });
+  }
+
   const chunkFiles = plan.chunks.map(chunk =>
     path.join(jobDirectory, 'chunk-' + String(chunk.index).padStart(4, '0') + '.wav'),
   );
@@ -422,6 +535,14 @@ export async function POST(request: NextRequest) {
   let audioBlocks = 0;
   let requestMade = false;
 
+  const markFailed = (message: string, currentChunkIndex: number) =>
+    persistJobProgress(manifestPath, manifest, {
+      status: 'failed',
+      completedChunks,
+      currentChunkIndex,
+      message,
+    });
+
   try {
     for (let index = 0; index < plan.chunks.length; index++) {
       const cached = await readValidWav(chunkFiles[index]);
@@ -429,13 +550,31 @@ export async function POST(request: NextRequest) {
         savedChunkWavs[index] = cached;
         completedChunks++;
         chunksReused++;
+        await persistJobProgress(manifestPath, manifest, {
+          status: 'preparing',
+          completedChunks,
+          currentChunkIndex: index + 1,
+          message: 'Reusing saved audio chunk ' + (index + 1) + ' of ' + plan.chunks.length + '…',
+        });
         continue;
       }
 
       if (requestMade && process.env.NODE_ENV !== 'test') {
+        await persistJobProgress(manifestPath, manifest, {
+          status: 'waiting',
+          completedChunks,
+          currentChunkIndex: index + 1,
+          message: 'Waiting before Gemini request ' + (index + 1) + ' of ' + plan.chunks.length + '…',
+        });
         // Keep requests spaced at the existing conservative project/key cadence.
         await new Promise(resolve => setTimeout(resolve, GEMINI_KEY_INTERVAL_MS));
       }
+      await persistJobProgress(manifestPath, manifest, {
+        status: 'generating',
+        completedChunks,
+        currentChunkIndex: index + 1,
+        message: 'Gemini is generating audio chunk ' + (index + 1) + ' of ' + plan.chunks.length + '…',
+      });
       const chunk = plan.chunks[index];
       const requestBody = speechRequestFromDialogueTurns(
         chunk.model,
@@ -468,6 +607,7 @@ export async function POST(request: NextRequest) {
         const progress = resumeDetails(jobId, completedChunks, plan.chunks.length);
         if (pooled.configured === 0 && pooled.diagnostic &&
             [401, 403].includes(pooled.diagnostic.statusCode)) {
+          await markFailed('Gemini rejected all configured account keys.', index + 1);
           return NextResponse.json({
             error: 'All configured Gemini account keys were rejected. Check the keys and model access in the home-page vault.',
             code: 'INVALID_GEMINI_KEYS',
@@ -481,6 +621,7 @@ export async function POST(request: NextRequest) {
           }, { status: 502 });
         }
         if (pooled.configured === 0) {
+          await markFailed('No Gemini API keys are configured.', index + 1);
           return NextResponse.json({
             error: 'Add a Gemini API key in the home-page vault or configure GEMINI_API_KEY.',
             code: 'NO_GEMINI_KEYS',
@@ -488,6 +629,7 @@ export async function POST(request: NextRequest) {
           }, { status: 503 });
         }
         const unavailable = quotaError(pooled, chunk.model);
+        await markFailed(unavailable.error, index + 1);
         return NextResponse.json({ ...unavailable, ...progress }, {
           status: 429,
           headers: { 'Retry-After': String(Math.max(1, Math.ceil(pooled.retryAfterMs / 1000))) },
@@ -495,6 +637,8 @@ export async function POST(request: NextRequest) {
       }
 
       if (!pooled.response.ok) {
+        const failureMessage = pooled.diagnostic?.message || 'Gemini could not generate this voiceover chunk.';
+        await markFailed(failureMessage, index + 1);
         const details = pooled.diagnostic ? {
           model: chunk.model,
           statusCode: pooled.diagnostic.statusCode,
@@ -505,7 +649,7 @@ export async function POST(request: NextRequest) {
           providerMessage: pooled.diagnostic.message,
         } : { model: chunk.model, statusCode: pooled.response.status };
         return NextResponse.json({
-          error: pooled.diagnostic?.message || 'Gemini could not generate this voiceover chunk.',
+          error: failureMessage,
           code: 'PROVIDER_FAILED',
           details,
           ...resumeDetails(jobId, completedChunks, plan.chunks.length),
@@ -515,6 +659,7 @@ export async function POST(request: NextRequest) {
       const body: unknown = await pooled.response.json();
       const wavBlocks = extractGeminiWavs(body);
       if (!wavBlocks.length) {
+        await markFailed('Gemini returned no valid audio for chunk ' + (index + 1) + '.', index + 1);
         return NextResponse.json({
           error: 'Gemini returned no valid audio for chunk ' + (index + 1) + '. Completed chunks have been saved for retry.',
           code: 'INVALID_AUDIO',
@@ -529,8 +674,20 @@ export async function POST(request: NextRequest) {
       savedChunkWavs[index] = chunkWav;
       completedChunks++;
       audioBlocks += wavBlocks.length;
+      await persistJobProgress(manifestPath, manifest, {
+        status: 'preparing',
+        completedChunks,
+        currentChunkIndex: index + 1,
+        message: 'Audio chunk ' + (index + 1) + ' of ' + plan.chunks.length + ' completed.',
+      });
     }
 
+    await persistJobProgress(manifestPath, manifest, {
+      status: 'assembling',
+      completedChunks,
+      currentChunkIndex: plan.chunks.length,
+      message: 'Combining the completed chunks into one WAV…',
+    });
     const assembled = assembleVoiceoverWav(
       savedChunkWavs.map(wav => ({ kind: 'audio' as const, wav })),
     );
@@ -558,7 +715,12 @@ export async function POST(request: NextRequest) {
       chunksReused,
     });
     manifest.historyRecord = completedHistory;
-    await writeJsonAtomically(manifestPath, manifest);
+    await persistJobProgress(manifestPath, manifest, {
+      status: 'saving',
+      completedChunks,
+      currentChunkIndex: plan.chunks.length,
+      message: 'Saving the finished WAV and its History entry…',
+    });
 
     // Persist a generation only after the complete final WAV exists.
     let historySaved = false;
@@ -574,8 +736,15 @@ export async function POST(request: NextRequest) {
     await Promise.all(chunkFiles.map(filename => rm(filename, { force: true })));
     if (historySaved) {
       delete manifest.historyRecord;
-      await writeJsonAtomically(manifestPath, manifest);
     }
+    await persistJobProgress(manifestPath, manifest, {
+      status: 'completed',
+      completedChunks,
+      currentChunkIndex: plan.chunks.length,
+      message: historySaved
+        ? 'Voiceover is complete and saved to History.'
+        : 'Voiceover audio is ready; History needs a retry.',
+    });
     if (!suppliedJobId && historySaved) await rm(jobDirectory, { recursive: true, force: true });
 
     return NextResponse.json(successfulPayload(
@@ -598,6 +767,7 @@ export async function POST(request: NextRequest) {
       : error instanceof Error && /WAV|audio format|voiceover is too large/i.test(error.message)
         ? error.message
         : 'Gemini could not finish the voiceover. Completed chunks have been saved when available; retry to resume.';
+    await markFailed(message, Math.min(plan.chunks.length, completedChunks + 1)).catch(() => {});
     return NextResponse.json({
       error: message,
       code: timeout ? 'VOICEOVER_TIMEOUT' : 'VOICEOVER_FAILED',
