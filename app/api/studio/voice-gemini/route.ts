@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { randomUUID, createHash } from 'node:crypto';
 import path from 'node:path';
@@ -15,7 +16,7 @@ const samples = new Map<string, { url: string; expires: number }>();
  * Gemini 3.8 uses the Interactions API and returns WAV with a RIFF header.
  */
 export async function POST(request: NextRequest) {
-  if (!['localhost','127.0.0.1','::1'].includes(request.nextUrl.hostname.toLowerCase())) {
+  if (!isLocalStudioRequest(request)) {
     return NextResponse.json({ error: 'Localhost only.' }, { status: 403 });
   }
   let body: unknown;
