@@ -100,6 +100,7 @@ export default function VoiceoverPage() {
   const [script, setScript] = useState(SAMPLE_SCRIPT);
   const [profiles, setProfiles] = useState<VoiceProfile[]>([DEFAULT_JOE]);
   const [profilesLoaded, setProfilesLoaded] = useState(false);
+  const [profileLoadError, setProfileLoadError] = useState('');
   const [activeProfileId, setActiveProfileId] = useState('joe');
   const [profileName, setProfileName] = useState(DEFAULT_JOE.name);
   const [model, setModel] = useState<GeminiModel>(DEFAULT_JOE.model);
@@ -123,18 +124,36 @@ export default function VoiceoverPage() {
   const historyLoadStartedRef = useRef(false);
 
   useEffect(() => {
-    const loaded = readProfiles();
-    // Hydrate the profile editor from localStorage after client mount.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setProfiles(loaded);
-    savedProfilesRef.current = loaded;
-    const joe = loaded.find(profile => profile.id === 'joe') || loaded[0];
-    setActiveProfileId(joe.id);
-    setProfileName(joe.name);
-    setModel(joe.model);
-    setVoice(joe.voice);
-    setStyle(joe.style);
-    setProfilesLoaded(true);
+    try {
+      const loaded = readProfiles();
+      // Hydrate the profile editor from localStorage after client mount.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setProfiles(loaded);
+      savedProfilesRef.current = loaded;
+      const joe = loaded.find(profile => profile.id === 'joe') || loaded[0];
+      setActiveProfileId(joe.id);
+      setProfileName(joe.name);
+      setModel(joe.model);
+      setVoice(joe.voice);
+      setStyle(joe.style);
+      setProfileLoadError('');
+    } catch (loadError) {
+      // Keep a usable built-in voice if browser storage is unexpectedly unavailable.
+      savedProfilesRef.current = [DEFAULT_JOE];
+      setProfiles([DEFAULT_JOE]);
+      setActiveProfileId(DEFAULT_JOE.id);
+      setProfileName(DEFAULT_JOE.name);
+      setModel(DEFAULT_JOE.model);
+      setVoice(DEFAULT_JOE.voice);
+      setStyle(DEFAULT_JOE.style);
+      setProfileLoadError(
+        loadError instanceof Error
+          ? 'Saved characters could not be restored: ' + loadError.message
+          : 'Saved characters could not be restored. The built-in Joe profile is available instead.',
+      );
+    } finally {
+      setProfilesLoaded(true);
+    }
   }, []);
 
   const parsed = useMemo(() => {
@@ -469,6 +488,21 @@ export default function VoiceoverPage() {
             Write narration naturally. [VOICE: Character Name] selects a saved voice profile; [STYLE: ...] adjusts delivery. Inline tags such as &lt;gasp&gt; or &lt;sigh&gt; cue brief vocal events. Other square-bracket notes stay out of the transcript.
           </p>
         </div>
+
+        {!profilesLoaded && (
+          <div role="status" aria-live="polite" className="mb-5 rounded-xl border border-violet-400/20 bg-violet-400/[0.06] p-4 text-sm text-violet-100">
+            <p className="font-semibold">Restoring saved characters and enabling controls…</p>
+            <p className="mt-1 text-xs leading-5 text-slate-400">
+              The voice controls remain disabled until the browser finishes loading its saved profiles. If this message stays after the page appears fully loaded, refresh once and check the browser Console (F12) and the Next.js terminal for a client-side error.
+            </p>
+            <noscript><p className="mt-2 text-xs text-rose-200">JavaScript must be enabled to use the voiceover editor.</p></noscript>
+          </div>
+        )}
+        {profileLoadError && (
+          <div role="alert" className="mb-5 rounded-xl border border-amber-400/20 bg-amber-400/[0.06] p-4 text-xs leading-5 text-amber-100">
+            {profileLoadError}
+          </div>
+        )}
 
         <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(360px,0.85fr)]">
           <section className="liquid-glass-panel min-w-0 p-4 sm:p-6">
