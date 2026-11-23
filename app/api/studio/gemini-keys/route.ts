@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { listGeminiKeys, addGeminiKey, deleteGeminiKey, updateGeminiKey } from '@/lib/studio/gemini-key-vault';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'no-store, private' };
 
-function local(request: NextRequest): boolean {
-  return ['localhost', '127.0.0.1', '::1'].includes(request.nextUrl.hostname.toLowerCase()) &&
-    !['cross-site', 'same-site'].includes(request.headers.get('sec-fetch-site') ?? '');
-}
+const local = isLocalStudioRequest;
 function errorResponse(error: unknown, status = 400) {
   const message = error instanceof Error ? error.message : 'Key vault request failed.';
   return NextResponse.json({ error: message }, { status, headers });
