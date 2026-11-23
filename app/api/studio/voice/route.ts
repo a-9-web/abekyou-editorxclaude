@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -25,8 +26,7 @@ let generating = false;
  */
 export async function POST(request: NextRequest) {
   // Avoid exposing a publicly reachable unrestricted online TTS relay.
-  const hostname = request.nextUrl.hostname.toLowerCase();
-  if (!['localhost', '127.0.0.1', '::1'].includes(hostname)) {
+  if (!isLocalStudioRequest(request)) {
     return NextResponse.json({ error: 'Voice generation is available on localhost only.' }, { status: 403 });
   }
   if (generating) return NextResponse.json({ error: 'Narration is already being generated. Try again in a moment.' }, { status: 429 });
