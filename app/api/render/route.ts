@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { existsSync } from 'fs';
 import path from 'path';
 import { mkdir, rename, rm } from 'node:fs/promises';
@@ -202,7 +203,7 @@ export async function POST(request: NextRequest) {
     ? (body as Record<string,unknown>).projectSlug : undefined;
   let studioTarget: ReturnType<typeof studioExportTarget> | null = null;
   if (requestedSlug !== undefined) {
-    if (!['localhost','127.0.0.1','::1'].includes(request.nextUrl.hostname.toLowerCase())) {
+    if (!isLocalStudioRequest(request)) {
       releaseSlot();
       return NextResponse.json({error:'Project rendering is localhost only.'},{status:403});
     }
