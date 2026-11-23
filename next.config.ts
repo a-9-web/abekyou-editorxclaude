@@ -5,6 +5,10 @@ import createNextIntlPlugin from 'next-intl/plugin';
 const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 
 const nextConfig: NextConfig = {
+  // The app is also opened from this PC's private LAN address during development.
+  // Keep this exact host allowlisted so Next can serve client assets and HMR;
+  // this option is development-only and does not relax production access.
+  allowedDevOrigins: ['192.168.100.42'],
   experimental: {
     // Because proxy.ts matches /api/upload, Next clones the request body
     // through a size-capped stream. The default cap is 10MB and overflow is
