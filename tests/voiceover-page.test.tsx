@@ -43,15 +43,17 @@ describe('voiceover page profile initialization', () => {
     await waitFor(() => expect(selector).toBeEnabled());
 
     expect(selector.querySelectorAll('option')).toHaveLength(2);
+    expect(selector).toHaveValue('narrator');
+    expect(screen.getByLabelText('Character name')).toHaveValue('Narrator');
     expect(screen.getByRole('button', { name: 'Edit selected character' })).toBeEnabled();
     expect(screen.getByRole('button', { name: '+ New' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Generate optimized voiceover' })).toBeEnabled();
 
-    fireEvent.change(selector, { target: { value: 'narrator' } });
-    expect(screen.getByLabelText('Character name')).toHaveValue('Narrator');
+    fireEvent.change(selector, { target: { value: 'joe' } });
+    expect(screen.getByLabelText('Character name')).toHaveValue('Joe');
   });
 
-  it('falls back to the built-in Joe profile and still enables the editor when no profiles are stored', async () => {
+  it('persists the built-in Narrator profile and enables controls when no profiles are stored', async () => {
     render(<VoiceoverPage />);
 
     await waitFor(() => {
@@ -59,7 +61,38 @@ describe('voiceover page profile initialization', () => {
       expect(screen.getByRole('button', { name: 'Edit selected character' })).toBeEnabled();
     });
 
-    expect(screen.getByLabelText('Character name')).toHaveValue('Joe');
+    expect(screen.getByLabelText('Saved characters')).toHaveValue('narrator');
+    expect(screen.getByLabelText('Character name')).toHaveValue('Narrator');
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '[]')).toEqual([
+      expect.objectContaining({ id: 'narrator', name: 'Narrator', voice: 'Charon' }),
+    ]);
     expect(screen.getByRole('button', { name: '+ New' })).toBeEnabled();
+  });
+
+  it('migrates the former built-in Joe profile while preserving its voice and permanent instructions', async () => {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([{
+      id: 'joe',
+      name: 'Joe',
+      model: 'gemini-3.8-flash-tts',
+      voice: 'Sulafat',
+      style: 'Keep this customized permanent voice identity.',
+    }]));
+
+    render(<VoiceoverPage />);
+
+    await waitFor(() => expect(screen.getByLabelText('Saved characters')).toBeEnabled());
+
+    expect(screen.getByLabelText('Saved characters')).toHaveValue('narrator');
+    expect(screen.getByLabelText('Character name')).toHaveValue('Narrator');
+    expect(screen.getByLabelText('Base voice')).toHaveValue('Sulafat');
+    expect(screen.getByLabelText('Permanent voice direction')).toHaveValue('Keep this customized permanent voice identity.');
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) || '[]')).toEqual([
+      expect.objectContaining({
+        id: 'narrator',
+        name: 'Narrator',
+        voice: 'Sulafat',
+        style: 'Keep this customized permanent voice identity.',
+      }),
+    ]);
   });
 });
