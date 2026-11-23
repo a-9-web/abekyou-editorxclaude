@@ -366,7 +366,6 @@ export default function VoiceoverPage() {
     if (!window.confirm('Delete the saved voice "' + selected.name + '"? This cannot be undone.')) return;
 
     const remaining = profiles.filter(profile => profile.id !== selected.id);
-    const next = remaining.length ? remaining : [DEFAULT_NARRATOR];
     try {
       const storedRemaining = savedProfilesRef.current.filter(profile => profile.id !== selected.id);
       const storedNext = storedRemaining.length ? storedRemaining : [DEFAULT_NARRATOR];
