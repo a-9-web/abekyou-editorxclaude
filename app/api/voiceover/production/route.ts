@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import { writeFileAtomically, writeJsonAtomically } from '@/lib/studio/atomic-file';
 import path from 'node:path';
 import {
   GEMINI_VOICE_MODELS,
@@ -108,12 +109,6 @@ function chunkSummary(chunk: VoiceoverPlannedChunk) {
     estimatedTokens: chunk.estimatedTokens,
     promptCharacters: chunk.promptCharacters,
   };
-}
-
-async function writeJsonAtomically(filename: string, value: unknown) {
-  const temporary = filename + '.tmp';
-  await writeFile(temporary, JSON.stringify(value), 'utf8');
-  await rename(temporary, filename);
 }
 
 async function persistJobProgress(
@@ -226,6 +221,8 @@ function buildHistoryRecord(args: {
     provider: 'gemini',
   };
 }
+
+const activeVoiceoverJobs = new Set<string>();
 
 export async function GET(request: NextRequest) {
   if (!isLocalStudioRequest(request)) {
@@ -406,6 +403,14 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'The voiceover resume identifier is invalid.', code: 'INVALID_JOB_ID' }, { status: 400 });
   }
 
+  if (activeVoiceoverJobs.has(jobId)) {
+    return NextResponse.json({
+      error: 'This voiceover job is already running. Its progress is continuing; wait for it to finish before retrying.',
+      code: 'JOB_ALREADY_RUNNING',
+    }, { status: 409 });
+  }
+  activeVoiceoverJobs.add(jobId);
+  try {
   const audioDirectory = path.join(process.cwd(), 'public', 'uploads', 'audio');
   const jobDirectory = path.join(process.cwd(), '.studio-private', 'voiceover-jobs', jobId);
   const manifestPath = path.join(jobDirectory, 'manifest.json');
@@ -668,9 +673,7 @@ export async function POST(request: NextRequest) {
       }
 
       const chunkWav = assembleVoiceoverWav(wavBlocks.map(wav => ({ kind: 'audio' as const, wav }))).wav;
-      const temporaryChunk = chunkFiles[index] + '.tmp';
-      await writeFile(temporaryChunk, chunkWav);
-      await rename(temporaryChunk, chunkFiles[index]);
+      await writeFileAtomically(chunkFiles[index], chunkWav);
       savedChunkWavs[index] = chunkWav;
       completedChunks++;
       audioBlocks += wavBlocks.length;
@@ -692,9 +695,7 @@ export async function POST(request: NextRequest) {
       savedChunkWavs.map(wav => ({ kind: 'audio' as const, wav })),
     );
     await mkdir(audioDirectory, { recursive: true });
-    const temporaryFinal = finalPath + '.tmp';
-    await writeFile(temporaryFinal, assembled.wav);
-    await rename(temporaryFinal, finalPath);
+    await writeFileAtomically(finalPath, assembled.wav);
     manifest.completed = true;
     manifest.durationSeconds = assembled.durationSeconds;
     manifest.size = assembled.wav.length;
@@ -778,5 +779,8 @@ export async function POST(request: NextRequest) {
       ...chunkFiles.map(filename => rm(filename + '.tmp', { force: true }).catch(() => {})),
       rm(finalPath + '.tmp', { force: true }).catch(() => {}),
     ]);
+  }
+  } finally {
+    activeVoiceoverJobs.delete(jobId);
   }
 }
