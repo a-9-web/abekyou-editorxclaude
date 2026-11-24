@@ -169,6 +169,7 @@ export default function VoiceoverPage() {
   const [productionHistorySaved, setProductionHistorySaved] = useState<boolean | null>(null);
   const savedProfilesRef = useRef<VoiceProfile[]>([DEFAULT_NARRATOR]);
   const historyLoadStartedRef = useRef(false);
+  const generationInFlightRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -463,7 +464,7 @@ export default function VoiceoverPage() {
   };
 
   const generateVoiceover = async () => {
-    if (productionBusy || busy || !profilesLoaded) return;
+    if (generationInFlightRef.current || productionBusy || busy || !profilesLoaded) return;
     if (parsed.error || !parsed.result) {
       setProductionError(parsed.error || 'Could not parse this script.');
       return;
@@ -481,6 +482,7 @@ export default function VoiceoverPage() {
       setProductionError(characterValidationMessage || 'Abekyo could not create a valid ordered chunk plan.');
       return;
     }
+    generationInFlightRef.current = true;
     const jobId = productionJobId || createClientId();
     setProductionJobId(jobId);
     setProductionBusy(true);
@@ -552,6 +554,7 @@ export default function VoiceoverPage() {
         ? current
         : 'Generation stopped. The job ID is retained; retry to reuse any chunks already saved.');
     } finally {
+      generationInFlightRef.current = false;
       setProductionBusy(false);
     }
   };
