@@ -24,15 +24,17 @@ describe('local Studio API access policy', () => {
     expect(isLocalStudioRequest(request)).toBe(false);
   });
 
-  it('permits same-origin private IPv4 LAN requests only after opt-in', () => {
+  it('permits same-origin private IPv4 LAN requests only after opt-in, including a changed DHCP address', () => {
     process.env.ABEKYO_ALLOW_LAN_ACCESS = 'true';
-    const request = new NextRequest('http://192.168.100.42:3000/api/test', {
-      headers: {
-        'sec-fetch-site': 'same-origin',
-        origin: 'http://192.168.100.42:3000',
-      },
-    });
-    expect(isLocalStudioRequest(request)).toBe(true);
+    for (const address of ['192.168.100.42', '192.168.100.107']) {
+      const request = new NextRequest('http://' + address + ':3000/api/test', {
+        headers: {
+          'sec-fetch-site': 'same-origin',
+          origin: 'http://' + address + ':3000',
+        },
+      });
+      expect(isLocalStudioRequest(request)).toBe(true);
+    }
   });
 
   it('rejects cross-site, same-site sibling-origin, and mismatched-origin requests', () => {
