@@ -406,4 +406,56 @@ describe('full-script Gemini voiceover production API', () => {
     expect(body.partialUrl).toBeUndefined();
     expect(provider).toHaveBeenCalledTimes(1);
   }, 15_000);
+
+  it('rejects a duplicate concurrent request for the same job without spending another Gemini request', async () => {
+    const jobId = 'b82e6a11-2fa5-4fc0-904e-5ad8bbf7342a';
+    const input = {
+      script: 'A single saved narration job.',
+      voiceProfiles: [{
+        name: 'Narrator',
+        model: 'gemini-3.8-flash-tts',
+        voice: 'Charon',
+        style: 'Warm narrator',
+      }],
+      selectedProfileName: 'Narrator',
+      jobId,
+    };
+
+    let resolveProvider!: (response: Response) => void;
+    const pendingProviderResponse = new Promise<Response>(resolve => {
+      resolveProvider = resolve;
+    });
+    provider.mockReturnValueOnce(pendingProviderResponse);
+
+    const firstRequest = call(input);
+    for (let attempt = 0; attempt < 100 && provider.mock.calls.length === 0; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    expect(provider).toHaveBeenCalledTimes(1);
+
+    const duplicate = await call(input);
+    expect(duplicate.status).toBe(409);
+    expect((await duplicate.json()).code).toBe('JOB_ALREADY_RUNNING');
+
+    resolveProvider(new Response(JSON.stringify(interactionAudio(wave())), { status: 200 }));
+    const firstResponse = await firstRequest;
+    expect(firstResponse.status).toBe(200);
+    const body = await firstResponse.json();
+    expect(provider).toHaveBeenCalledTimes(1);
+
+    try {
+      await unlink(path.join(process.cwd(), 'public', body.url.slice(1))).catch(() => {});
+      await rm(path.join(process.cwd(), '.studio-private', 'voiceover-jobs', jobId), {
+        recursive: true,
+        force: true,
+      });
+    } finally {
+      await unlink(path.join(process.cwd(), 'public', body.url.slice(1))).catch(() => {});
+      await rm(path.join(process.cwd(), '.studio-private', 'voiceover-jobs', jobId), {
+        recursive: true,
+        force: true,
+      }).catch(() => {});
+    }
+  }, 15_000);
+
 });
