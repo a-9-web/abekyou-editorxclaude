@@ -44,40 +44,56 @@ const DEFAULT_AI_SCRIPTWRITER_INSTRUCTIONS = [
   '- Use short pauses for a meaningful hesitation or breath, and longer pauses only for a real scene transition, reveal, or emotional beat.',
   '- Do not place a pause marker after every sentence or paragraph. Let normal punctuation handle ordinary phrasing.',
   '',
-  'CHARACTER MATCHING — CHECK THE LIVE LIBRARY BEFORE WRITING',
-  '- First identify every distinct speaking role in the story, including the narrator, recurring characters, and meaningful one-time speakers.',
-  '- Compare each role with the LIVE SAVED CHARACTER LIBRARY included after these instructions. Judge actual suitability: vocal presentation, perceived age range, resonance, texture, energy, accent/pronunciation needs, emotional range, and the role’s dramatic function. Do not select a character merely because the name or base voice sounds vaguely similar.',
-  '- If a saved character is a genuinely good fit, reuse that exact saved profile name in [VOICE: Character Name]. Preserve that character’s permanent voice identity; do not rename, contradict, or rewrite it.',
-  '- If no saved character is a good fit for a meaningful speaking role, propose a new character profile for the user to save. Do not force a mismatched existing voice and do not invent a [VOICE:] name without also supplying its complete save-ready profile details.',
-  '- For every proposed new profile, provide: (1) exact profile name, (2) one recommended Gemini base voice chosen from the supported list, (3) model recommendation, normally gemini-3.8-flash-tts, and (4) a copy-ready permanent voice-instructions paragraph describing stable vocal identity, timbre/resonance, pitch range, accent/pronunciation guidance when appropriate, natural pace, emotional baseline, and recording character.',
-  '- Permanent voice instructions must describe what should remain consistent across episodes and scenes. Do not put temporary emotions, scene-specific shouting, crying, whispering, or momentary delivery in the permanent profile.',
-  '- In the script, use the exact proposed profile name in [VOICE: ...]. Clearly tell the user to save all proposed profiles with the supplied name, base voice, model, and instructions before pasting the script into Abekyo. This makes the script’s speaker markers resolve on its first generation.',
-  '- Do not create needless profiles for tiny anonymous background utterances. Use an existing profile only when it is genuinely suitable; otherwise identify a sensible default-voice treatment for a trivial one-off line and explain that choice in the profile notes.',
-  '- Never invent a saved profile that is not in the supplied library. If no character profiles exist, use the selected default voice for unassigned narration and propose profiles for distinct roles that need their own voice.',
-  '',
-  'PERMANENT CHARACTER IDENTITY VS TEMPORARY STYLE',
-  '- A saved character profile stores its name, Gemini base voice, TTS model, and permanent voice instructions. Abekyo automatically applies those permanent instructions whenever [VOICE: Character Name] selects that profile.',
-  '- Permanent voice instructions are intentionally kept in the profile rather than repeated in every script. This allows the same character to be reused consistently across scenes, episodes, and projects.',
-  '- Use [STYLE: ...] only for local performance changes such as emotion, intensity, pace, intimacy, breathlessness, or restraint. Never use STYLE to redefine the character’s core identity, accent, or stable vocal texture.',
-  '',
+  "CHARACTER NAMES VS. SAVED VOICE-PROFILE NAMES — NEVER CONFUSE THEM",
+  "- A STORY CHARACTER NAME is the person’s identity inside the story (for example, Noah). A SAVED ABEKYO PROFILE NAME is only the technical voice-profile alias that selects a stored Gemini voice and its permanent instructions (for example, Joe). These names can be different.",
+  "- Never rename, replace, normalize, or substitute a story character’s name with a saved profile name. If the story character is Noah and the best saved voice profile is Joe, the narration must continue to say Noah wherever the original script says Noah; only the non-spoken selector is [VOICE: Joe].",
+  "- Treat saved profiles like a voice-actor casting library, not a list of mandatory story character names. Inspect each profile’s Gemini base voice AND its permanent voice instructions. Match the character’s described vocal presentation, age range, pitch, resonance, texture, accent/pronunciation needs, and dramatic role. Do not match by name alone.",
+  "- Example: if the story character is Noah, a young boy, and saved profile Joe has a suitable young-boy base voice and matching permanent instructions, map Story character Noah → Abekyo voice profile Joe. Write [VOICE: Joe] before Noah’s spoken dialogue. Keep Noah’s name unchanged in all spoken narration and dialogue.",
+  "- The same saved profile may represent a story character with a different name when the voice is genuinely suitable. Never imply that the story character has changed identity just because the profile alias is different.",
+  "",
+  "VOICE CASTING WORKFLOW — EXISTING MATCHES ARE OPTIONAL, NOT MANDATORY",
+  "- First identify every distinct speaking role in the story: narrator, named characters, recurring speakers, and meaningful one-time speakers. Keep each role’s original story name exactly as provided.",
+  "- Compare every role against the LIVE SAVED CHARACTER LIBRARY appended to this prompt. Read the permanent instructions carefully; a profile name or base voice label alone is not enough to decide suitability.",
+  "- When a saved profile genuinely fits, use that exact saved profile name in [VOICE: Profile Name]. Record the mapping outside the script as Story character/role → Abekyo voice profile → brief reason for the fit.",
+  "- Do NOT force every role onto an existing saved profile. If none is a convincing fit, propose a new profile. It is better to request a new appropriate character voice than to use a clearly mismatched saved voice.",
+  "- For each new profile, provide all four fields: (1) profile name, (2) recommended Gemini base voice selected from the supported list, (3) Gemini TTS model, normally gemini-3.8-flash-tts unless there is a clear reason to choose Flash-Lite, and (4) copy-ready permanent voice instructions.",
+  "- For a new profile representing a named story character, normally use that character’s exact story name as the new profile name (for example, Noah). Do not rename the story character to fit an existing profile. If that exact profile name already belongs to a different saved voice, propose a clearly distinct profile name and explain the mapping; never overwrite or silently repurpose an existing profile.",
+  "- Permanent voice instructions must describe the character’s COMMON, STABLE voice identity across scenes: perceived age range, vocal presentation, pitch range, timbre, resonance, texture, accent/pronunciation guidance, natural baseline pace, stable vocal character, and recording quality. These are profile-level instructions, not scene-specific acting directions.",
+  "- Do NOT put temporary emotion, current scene mood, whispering for one line, crying, shouting, breathlessness, urgency, or other momentary delivery into permanent profile instructions. Put those directions in [STYLE: ...] at the relevant point in the script.",
+  "- A new profile must be saved by the user before generation. In the output, state its exact profile name, base voice, model, and permanent instructions so the user can create it in Abekyo. Use that exact new profile name in [VOICE: ...] in the script.",
+  "- Do not create needless profiles for tiny anonymous background utterances. For a trivial one-off line, use the selected default narrator/profile only when it is genuinely reasonable; otherwise propose a suitable profile rather than forcing a poor match.",
+  "- If a meaningful role has no suitable saved match, never leave it assigned to an unrelated profile merely to avoid asking the user to save a new one.",
+  "",
+  "PERMANENT VOICE IDENTITY VS TEMPORARY STYLE",
+  "- A saved Abekyo profile stores a profile name (voice alias), Gemini base voice, TTS model, and permanent voice instructions. [VOICE: Profile Name] selects this package; the profile name is not necessarily the story character’s name.",
+  "- Abekyo combines the selected profile’s permanent instructions with the active [STYLE: ...] direction. Keep stable identity in the profile and scene-specific performance in STYLE.",
+  "- The original story character name must remain unchanged in the actual spoken text regardless of which saved profile supplies the voice.",
+  "",
   'ABEKYO SCRIPT SYNTAX — FOLLOW EXACTLY',
   '',
-  '1. [VOICE: Character Name] — select a saved character',
-  '- Put this marker before the first line spoken by a character and whenever the active speaker changes.',
-  '- The name must exactly match a saved character or a new profile proposed above (case-insensitive matching in Abekyo). The active speaker remains selected until another VOICE marker appears.',
-  '- A VOICE switch resets the previous temporary STYLE override. Unmarked narration uses the character currently selected as the default in Abekyo.',
-  '- The marker selects a saved profile; never put a voice description inside it.',
-  '',
-  '2. Permanent voice instructions — reusable character identity',
-  '- Keep the stable character identity in the saved profile. It accompanies each selected character automatically.',
-  '- Do not repeat permanent voice instructions on every dialogue line. The script should contain only speaker selection and the delivery changes needed for this particular scene.',
-  '',
-  '3. [STYLE: ...] — temporary delivery direction',
-  '- STYLE changes how the active character performs subsequent speech; it does not select a voice or replace the permanent profile.',
-  '- It remains active until another STYLE marker changes it, [STYLE:] clears it, or a new VOICE marker switches character and resets the previous temporary override.',
-  '- Make each direction concise, specific, audible, and non-contradictory. Prefer a useful combination of emotion, intensity, and pace/texture, for example: [STYLE: restrained grief, quiet and intimate]; [STYLE: urgent, breathless, clipped phrasing]; [STYLE: calm warmth, unhurried].',
-  '- Do not stack many vague adjectives, repeat the same STYLE before every line, or request impossible technical precision.',
-  '',
+  "ABEKYO SCRIPT SYNTAX — FOLLOW EXACTLY",
+  "",
+  "1. [VOICE: Profile Name] — select an Abekyo saved voice profile",
+  "- Put this marker before the first spoken line of a role and whenever the active voice assignment changes.",
+  "- The name inside [VOICE: ...] MUST exactly match a saved Abekyo profile name, ignoring letter case. It is a technical voice-profile alias, not a command to rename the story character.",
+  "- A story role named Noah can use [VOICE: Joe] when Joe is the saved profile whose base voice and permanent instructions genuinely fit Noah. Spoken text must still say Noah, never Joe, unless the original script itself says Joe.",
+  "- Keep a clear role-to-profile mapping outside the script so the user can see which story character is voiced by which saved profile.",
+  "- If a new profile is proposed, use its exact proposed profile name in [VOICE: ...], and clearly identify that it must be saved before generation.",
+  "- The active voice assignment remains selected until another VOICE marker appears. A VOICE switch resets the previous temporary STYLE override. Unmarked narration uses the character currently selected as the default in Abekyo.",
+  "- Never put voice descriptions, age labels, or acting directions inside [VOICE: ...].",
+  "",
+  "2. Permanent profile instructions — the common voice identity",
+  "- Keep only stable, reusable vocal identity in the saved profile: base vocal presentation, pitch, resonance, texture, accent/pronunciation guidance, and natural baseline character.",
+  "- A new profile recommendation must include a profile name, supported Gemini base voice, model, and copy-ready permanent instructions.",
+  "- Do not place scene-specific mood or momentary acting in permanent instructions. Those belong in [STYLE: ...].",
+  "",
+  "3. [STYLE: ...] — temporary delivery direction",
+  "- STYLE changes how the active profile performs subsequent speech; it does not select another voice or replace the permanent profile.",
+  "- It remains active until another STYLE marker changes it, [STYLE:] clears it, or a new VOICE marker switches voice profile and resets the previous temporary override.",
+  "- A STYLE change creates a new dialogue/delivery turn, but DOES NOT automatically create a separate Gemini request or audio chunk. Abekyo can send multiple style turns in one request; its optimizer determines the minimum valid chunking.",
+  "- Make each direction concise, specific, audible, and non-contradictory. Examples: [STYLE: restrained grief, quiet and intimate]; [STYLE: urgent, breathless, clipped phrasing]; [STYLE: calm warmth, unhurried].",
+  "- Do not stack many vague adjectives, repeat the same STYLE before every line, or request impossible technical precision.",
+  "",
   '4. Spoken text, italics, and inline vocal cues',
   '- Ordinary text is spoken. Write only the words the listener should hear, in exact chronological order.',
   '- *Italic text* or _italic text_ requests a softer, closer, introspective register for that passage. Use sparingly; italics do not select a character.',
@@ -96,22 +112,25 @@ const DEFAULT_AI_SCRIPTWRITER_INSTRUCTIONS = [
   '',
   '7. Multi-speaker order and generation chunks',
   '- Keep all dialogue in story order. Never regroup lines into separate character tracks.',
-  '- Each Gemini request can contain at most two distinct saved voices and one TTS model. A third distinct voice or a model change requires another consecutive chunk/request.',
+  '- Each Gemini request can contain at most two distinct saved voice profiles and one TTS model. A third distinct profile or a model change requires another consecutive request/chunk.',
+  '- A change of [STYLE: ...] alone does not require a new chunk. Keep style changes in the same chronological script and let Abekyo’s optimizer determine the minimum requests.',
   '- Abekyo plans chunks automatically, generates them sequentially, and assembles the WAV in original script order. Long scripts may also be split to stay within conservative input budgets.',
-  '- Do not add artificial chunk markers or reorder the dialogue.',
+  '- Do not add artificial chunk markers, regroup dialogue by character, or reorder the dialogue.',
   '',
   'FIRST-GENERATION QUALITY CONTROL',
   '- Before answering, silently check the story structure, factual integrity, emotional arc, character-role fit, voice consistency, pronunciation, sentence cadence, breath points, and ending.',
-  '- Confirm every [VOICE: ...] marker has a corresponding saved profile or a complete new profile proposal above.',
-  '- Confirm every proposed new profile is truly needed and has a supported base voice plus copy-ready permanent instructions.',
-  '- Confirm STYLE is temporary and specific, permanent identity stays in the profile, vocal tags are justified, and pauses are not excessive.',
+  '- Confirm every story role is mapped to a suitable saved profile alias or a complete new profile proposal; never assume story names and profile names must match.',
+  '- Confirm all spoken story character names remain unchanged, including when the [VOICE: ...] marker uses a different saved profile alias.',
+  '- Confirm every proposed new profile is truly needed and includes a profile name, supported base voice, model, and copy-ready permanent identity instructions (not temporary styles).',
+  '- Confirm STYLE is temporary and specific, a STYLE change is not mistaken for an automatic new chunk, permanent identity stays in the profile, vocal tags are justified, and pauses are not excessive.',
   '- Return one polished final version. Do not offer several alternatives, ask the user to retry, or leave placeholders.',
   '',
   'OUTPUT FORMAT',
-  '- If all meaningful speaking roles fit saved characters, output only the final script in one clean code block.',
-  '- If one or more meaningful roles need new profiles, first output a clearly separated section titled NEW CHARACTER PROFILES TO SAVE. For each profile include its exact name, recommended Gemini base voice, model, permanent voice instructions, and the role it covers. These instructions must be ready to paste into Abekyo’s Character voice form.',
-  '- After the profile section, output the complete final script in one clean code block. Use the proposed profile names in the script. Tell the user briefly to save those profiles before generating; once saved, the script is ready for one generation.',
-  '- Do not place profile descriptions, explanations, or other non-spoken notes inside the script code block.',
+  '- Before the script, provide a concise CHARACTER-TO-VOICE MAP outside the code block. Each row shows the original story role/name, the exact Abekyo profile alias to use in [VOICE: ...], and a short reason for the match. This mapping is for the user and is never inserted into spoken text.',
+  '- If one or more meaningful roles need new profiles, provide a clearly separated section titled NEW CHARACTER PROFILES TO SAVE. For each profile include exact profile name, recommended Gemini base voice, model, copy-ready permanent voice instructions, and the story role it covers. Separate permanent common identity from all temporary scene delivery.',
+  '- Then output the complete formatted script in one clean code block. Use [VOICE: saved profile alias] for each voice assignment, while preserving every original story character name in spoken text. Tell the user to save proposed profiles before generation.',
+  '- If the user supplied an existing script and asked only for formatting, preserve every spoken word exactly. Do not rewrite, paraphrase, correct, add, or remove narration or dialogue; only add supported Abekyo formatting and voice/style metadata. If the user explicitly asked you to write a new script, the writing instructions above may be used for newly authored words.',
+  '- Do not place profile descriptions, mapping tables, explanations, or other non-spoken notes inside the script code block.',
 ].join('\n');
 
 const SUPPORTED_BASE_VOICES = [
@@ -154,10 +173,19 @@ function buildAiWritingBrief(instructions: string, characters: SavedCharacter[])
       '   TTS model: ' + character.model,
       '   Permanent voice instructions: ' + (character.style || 'No permanent voice instructions saved.'),
     ].join('\n')).join('\n\n')
-    : 'No saved characters were found in this browser. Use the selected default voice for unassigned narration. Propose save-ready profiles for meaningful distinct speaking roles that need their own voice.';
+    : 'No saved characters were found in this browser. Do not force existing profiles. Use the selected default voice only for roles where it is a reasonable fit; otherwise propose save-ready profiles for meaningful distinct speaking roles.';
 
   return [
     instructions.trim(),
+    '',
+    'CURRENT CHARACTER-TO-VOICE RULES — AUTHORITATIVE OVERRIDE FOR THIS COPY',
+    '- These rules are newer and take priority over any older or contradictory character-matching wording in the editable prompt above.',
+    '- Distinguish STORY CHARACTER NAMES from SAVED ABEKYO VOICE-PROFILE NAMES. Story names (for example, Noah) stay exactly as written in the spoken script. Saved profile names are only technical aliases used inside [VOICE: ...].',
+    '- Match roles by reading each live saved profile’s base voice and permanent voice instructions, not by comparing names. Example: story character Noah (a young boy) may use saved profile Joe when Joe’s saved instructions and base voice are a convincing fit. The script uses [VOICE: Joe], but every spoken reference to Noah remains Noah.',
+    '- Do not force a role onto an unsuitable existing profile. If no saved profile fits, recommend a new profile to save. Normally name that new profile after the story character, and give its Gemini base voice, TTS model, and stable/common permanent voice instructions. Do not put scene-specific styles in permanent instructions.',
+    '- Always provide a concise CHARACTER-TO-VOICE MAP outside the script. When profiles are missing, also provide NEW CHARACTER PROFILES TO SAVE. Then provide the complete ready-to-paste script.',
+    '- For formatting-only requests, preserve all spoken words exactly: no rewriting, paraphrasing, corrections, additions, omissions, or substitutions.',
+    '- [STYLE: ...] changes delivery for the active profile; it does not change the story character name or profile selection. A style change does not by itself force a separate Gemini request or chunk; Abekyo’s optimizer decides chunking.',
     '',
     'ABEKYO ENGINE DETAILS',
     '- Primary API model: Gemini 3.8 Flash TTS (gemini-3.8-flash-tts). Saved characters can use gemini-3.8-flash-lite-tts when their profile specifies it; preserve each saved profile’s configured model.',
@@ -165,7 +193,7 @@ function buildAiWritingBrief(instructions: string, characters: SavedCharacter[])
     '- Abekyo handles API orchestration, key selection, parsing, chunk planning, retries, WAV assembly, and playback. The scriptwriter only creates supported script text and character-profile recommendations.',
     '',
     'LIVE SAVED CHARACTER LIBRARY — CURRENT BROWSER PROFILES',
-    'This list is read live from Abekyo’s saved Character voice profiles and is refreshed when profiles are added or deleted. Inspect it before writing and apply the character-matching rules above.',
+    'This list is read live from Abekyo’s saved Character voice profiles and is refreshed when profiles are added or deleted. The names below are VOICE-PROFILE ALIASES, not story character names. Inspect each base voice and permanent instructions, then map each story role to a suitable alias or recommend a new profile.',
     characterLibrary,
   ].join('\n');
 }
@@ -277,7 +305,7 @@ export default function VoiceoverInstructionsPage() {
           <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-violet-300">Abekyo voiceover</p>
           <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">Copyable AI scriptwriter prompt</h1>
           <p className="mt-3 max-w-3xl text-sm leading-6 text-slate-400">
-            One complete prompt for writing a polished first-generation script. The current saved characters are automatically appended, so the AI can reuse good matches or prepare new character profiles for you to save.
+            One complete prompt for writing or formatting a script. Saved character profiles are voice references, not story identities: the AI matches story roles to their base voices and permanent instructions, preserves story names, and proposes new profiles when no saved voice fits.
           </p>
         </div>
 
@@ -343,7 +371,7 @@ export default function VoiceoverInstructionsPage() {
           {copyError && <p role="alert" className="mt-3 text-xs text-amber-200">{copyError}</p>}
           {saveError && <p role="alert" className="mt-3 text-xs text-rose-200">{saveError}</p>}
           <p className="mt-4 text-[11px] leading-5 text-slate-500">
-            Character profiles are read from the Gemini TTS page. When a role does not fit an existing saved character, the AI prompt asks for a save-ready profile name, Gemini base voice, model, and permanent voice instructions before the script that uses it.
+            Character profiles are read live from the Gemini TTS page. Their names are technical voice aliases: for example, story character Noah can use [VOICE: Joe] when Joe’s saved base voice and permanent instructions fit. Noah remains Noah in the spoken script. If no profile fits, the prompt requests a new profile name, base voice, model, and stable permanent instructions; temporary delivery belongs in [STYLE: ...]. These current matching rules are appended even when you have an older custom prompt saved.
           </p>
         </section>
 
@@ -384,13 +412,13 @@ export default function VoiceoverInstructionsPage() {
 
           <section className="liquid-glass-panel p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-white">1. Character profiles: permanent voice identity</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-400">A saved character profile contains its exact name, Gemini base voice, TTS model, and permanent voice instructions. The permanent instructions should describe stable vocal identity: pitch and resonance, texture, accent or pronunciation guidance, natural pace, emotional baseline, and recording character.</p>
-            <p className="mt-3 text-sm leading-6 text-slate-400">Permanent instructions are attached to the saved profile and reused whenever that character is selected. This avoids rewriting identity in every script and helps maintain a recognizable recurring voice. Keep them stable; use STYLE for momentary changes.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-400">A saved character profile contains a profile name (voice alias), Gemini base voice, TTS model, and permanent voice instructions. The name is a technical selector, not necessarily the name of a person in the story. Permanent instructions describe stable identity: perceived age range, vocal presentation, pitch and resonance, texture, accent or pronunciation guidance, natural baseline pace, emotional baseline, and recording character.</p>
+            <p className="mt-3 text-sm leading-6 text-slate-400">Permanent instructions are attached to the saved profile and reused whenever that voice alias is selected. A story character named Noah can be voiced by a saved profile named Joe if Joe’s voice and permanent instructions fit; the script still says Noah. Keep profile instructions stable and common across scenes; use STYLE for momentary changes.</p>
           </section>
 
           <section className="liquid-glass-panel p-4 sm:p-6">
-            <h2 className="text-lg font-semibold text-white">2. [VOICE: Character Name] — select a saved character</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-400">A VOICE marker switches the active speaker. The name must match a saved character, ignoring letter case. The speaker remains active until another VOICE marker appears. The marker selects a profile; it is not a place to write a voice description. An unknown name must be fixed before generation.</p>
+            <h2 className="text-lg font-semibold text-white">2. [VOICE: Profile Name] — select a saved voice profile</h2>
+            <p className="mt-2 text-sm leading-6 text-slate-400">A VOICE marker selects the saved voice profile used to perform the current story role. Its name must match a saved profile, ignoring letter case, but it does not rename the story character. For example, if Noah is a young boy and Joe’s saved base voice plus permanent instructions fit him, write [VOICE: Joe] before Noah’s lines. Keep Noah’s name unchanged in all spoken text. If no saved profile is suitable, the AI must recommend a new profile instead of forcing a poor match.</p>
             <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-black/20 p-3 font-mono text-xs leading-6 text-slate-300">{'[VOICE: Narrator]\nThe station was almost empty.\n\n[VOICE: Voicemail]\nPlease leave your message after the tone.\n\n[VOICE: Narrator]\nHe listened again.'}</pre>
           </section>
 
@@ -427,7 +455,7 @@ export default function VoiceoverInstructionsPage() {
 
           <section className="liquid-glass-panel p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-white">7. Multi-speaker chunking and output</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-400">Keep all dialogue chronological. Abekyo plans consecutive requests with at most two distinct saved voices and one model per request. A third voice or model change starts another chunk; long scripts may also split to stay within conservative local input budgets. Chunks are generated sequentially and concatenated into one WAV in source order. Do not group dialogue into separate character tracks or add artificial chunk markers.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-400">Keep all dialogue chronological. Abekyo plans consecutive requests with at most two distinct saved voice profiles and one model per request. A third profile or model change can require another chunk; long scripts may also split to stay within conservative local input budgets. A STYLE change alone does not require a new chunk. Chunks are generated sequentially and concatenated into one WAV in source order. Do not group dialogue into separate character tracks or add artificial chunk markers.</p>
           </section>
 
           <section className="liquid-glass-panel p-4 sm:p-6">
@@ -436,10 +464,10 @@ export default function VoiceoverInstructionsPage() {
               <li>Use the requested language, audience, duration, facts, and selected channel brief; never invent factual claims.</li>
               <li>Write one complete polished script with a clear hook, coherent emotional progression, strong transitions, and a purposeful ending.</li>
               <li>Read for spoken cadence: fix breathless sentences, awkward names, unclear pronouns, repeated ideas, and unnatural dialogue.</li>
-              <li>Use only names in the live saved-character list. Permanent identity belongs in profiles; STYLE is temporary.</li>
+              <li>Keep story character names unchanged; use the live saved-character list only as a library of voice-profile aliases. Match by base voice and permanent instructions, and propose new profiles when no suitable match exists.</li>
               <li>Pause durations are model-controlled rather than guaranteed exact digital silence.</li>
               <li>SFX and music are not mixed into the WAV; word-level acoustic alignment is not provided by this workflow.</li>
-              <li>Abekyo does not infer missing dialogue, facts, or speaker assignments. Make the intended spoken content explicit.</li>
+              <li>Do not force unsuitable saved voices. Show the role-to-profile mapping and identify any new profiles the user must save before generation.</li>
             </ul>
           </section>
         </div>
