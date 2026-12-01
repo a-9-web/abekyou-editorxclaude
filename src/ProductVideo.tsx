@@ -1,4 +1,4 @@
-import { debug, info, warn, logError } from '../lib/utils/logger.client';
+import { debug, warn, logError } from '../lib/utils/logger.client';
 
 import React from 'react';
 import {
@@ -9,12 +9,27 @@ import {
   staticFile,
 } from 'remotion';
 import { ProductVideoProps, TransitionType } from './types';
-import { computeClipFrameSpans, computeTotalFrames, NARRATION_PLAYBACK_RATE } from './timeline';
+import { computeClipFrameSpans, computeTotalFrames } from './timeline';
 import { Subtitle } from './Subtitle';
 import { TimeBasedSubtitle } from './TimeBasedSubtitle';
 import { ClipTransition } from './Transitions';
 import { ImageWithEffects } from './ImageEffects';
+import { VisualCues } from './VisualCues';
 import { LayoutTemplate, LayoutTemplate as LayoutTemplateType } from './LayoutTemplates';
+/** Only local uploaded sound effects may be played in a scene. */
+function localSfxSrc(url: string): string {
+  let asset = url;
+  if (/^https?:\/\//i.test(asset)) {
+    try {
+      const parsed = new URL(asset);
+      if (!['localhost', '127.0.0.1'].includes(parsed.hostname)) return '';
+      asset = parsed.pathname;
+    } catch { return ''; }
+  }
+  return /^\/uploads\/audio\/[a-zA-Z0-9_-]+\.(mp3|wav|ogg|m4a|aac)$/i.test(asset)
+    ? staticFile(asset.slice(1)) : '';
+}
+
 export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, tempo = 1.0, audioEnabled = true, subtitles = [], bgmUrl = null, bgmVolume = 0.3, bgmStartTime = 0, bgmEndTime = null, subtitleAudioVolume = 0.8 }) => {
   // デバッグログを追加してクリップの変更を確認
   debug('[ProductVideo] ========== Component Rendering ==========');
@@ -51,8 +66,6 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, 
   // 控えめなレイアウト（classic、modern、minimalをローテーション）
   const layoutTemplates: LayoutTemplateType[] = ['classic', 'modern', 'minimal', 'classic', 'modern'];
   
-  // 音声の1.2倍速再生（音声の再生速度のみを上げる、シーンの表示時間はclip.durationに基づく）
-  const audioPlaybackRate = NARRATION_PLAYBACK_RATE;
   
   // フレーム割り当ては src/timeline.ts に集約（累積境界を丸めるため、
   // クリップ同士が1フレーム重なることがない）。Root.tsx / VideoEditor.tsx も
@@ -69,7 +82,7 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, 
     const transitionType: TransitionType = clip.transitionType || 'none';
     
     // レイアウトテンプレートを選択（控えめなレイアウト）
-    const layoutTemplate = layoutTemplates[index % layoutTemplates.length];
+    const layoutTemplate: LayoutTemplateType = clip.studioLayout ? 'fullscreen' : layoutTemplates[index % layoutTemplates.length];
     
     // トランジション時間（クリップ設定またはデフォルト）
     // transitionTypeが'none'の場合でも、デフォルト値を設定（エラー防止）
@@ -93,7 +106,8 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, 
         durationInFrames={durationInFrames}
       >
         <VideoClipComponent 
-          clip={clip} 
+          clip={clip}
+          sceneDurationFrames={durationInFrames} 
           transitionType={transitionType}
           transitionDuration={transitionDuration}
           layoutTemplate={layoutTemplate}
@@ -101,8 +115,9 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, 
           isLast={index === clips.length - 1}
           productName={productName}
           tempo={tempo}
-          audioPlaybackRate={audioPlaybackRate}
+          audioPlaybackRate={clip.narrationPlaybackRate ?? 1.0}
           audioEnabled={audioEnabled}
+          showLegacySubtitle={!subtitles || subtitles.length === 0}
           imageEffect={imageEffect}
           subtitleAudioVolume={subtitleAudioVolume}
           scale={clip.scale}
@@ -294,7 +309,10 @@ export const ProductVideo: React.FC<ProductVideoProps> = ({ clips, productName, 
           >
             <Audio 
               src={audioSrc}
-              volume={bgmVolume}
+              volume={(frame) => {
+                const speaking = clips.some((c, i) => c.audioUrl && frame >= frameSpans[i].startFrame && frame < frameSpans[i].startFrame + frameSpans[i].durationInFrames);
+                return speaking ? bgmVolume * 0.35 : bgmVolume;
+              }}
               startFrom={bgmStartFrame}
               endAt={bgmStartFrame + bgmDurationFrames}
               loop
@@ -338,7 +356,9 @@ interface VideoClipComponentProps {
   tempo?: number;
   audioPlaybackRate: number;
   audioEnabled: boolean;
+  showLegacySubtitle?: boolean;
   imageEffect: 'none' | 'kenBurns' | 'zoom' | 'pan' | 'zoomOut' | 'pulse';
+  sceneDurationFrames: number;
   subtitleAudioVolume?: number; // 字幕読み上げの音量
   scale?: number; // 画像のスケール
   position?: { x: number; y: number }; // 画像の位置
@@ -346,6 +366,7 @@ interface VideoClipComponentProps {
 
 const VideoClipComponent: React.FC<VideoClipComponentProps> = ({ 
   clip, 
+  sceneDurationFrames,
   transitionType,
   transitionDuration,
   layoutTemplate,
@@ -355,6 +376,7 @@ const VideoClipComponent: React.FC<VideoClipComponentProps> = ({
   tempo = 1.0,
   audioPlaybackRate,
   audioEnabled,
+  showLegacySubtitle = true,
   imageEffect,
   subtitleAudioVolume = 0.8,
   scale,
@@ -409,14 +431,21 @@ const VideoClipComponent: React.FC<VideoClipComponentProps> = ({
             }
             
             return (
-              <ImageWithEffects 
-                imageUrl={imageUrl} 
-                effect={imageEffect}
-                scale={scale}
-                position={position}
-              />
+              <VisualCues cues={clip.visualCues} durationFrames={sceneDurationFrames}>
+                <ImageWithEffects
+                  imageUrl={imageUrl}
+                  effect={clip.visualCues?.length ? 'none' : imageEffect}
+                  scale={scale}
+                  position={position}
+                />
+              </VisualCues>
             );
           })()}
+
+          {/* Per-scene sound effects, intentionally separate from narration. */}
+          {clip.sfxUrl && localSfxSrc(clip.sfxUrl) && (
+            <Audio src={localSfxSrc(clip.sfxUrl)} volume={clip.sfxVolume ?? 0.5} />
+          )}
 
           {/* Audio - 字幕読み上げの音声 */}
           {/* audioEnabledがfalseの場合は音声を読み込まない（エクスポート時は常にfalse） */}
@@ -541,7 +570,7 @@ const VideoClipComponent: React.FC<VideoClipComponentProps> = ({
 
           {/* Subtitles - シーンの全期間表示（clip.textが設定されている場合、かつaudioEnabledがtrueの場合のみ） */}
           {/* 編集前の動画（audioEnabled=false）では字幕を表示しない */}
-          {audioEnabled && clip.text && clip.text.trim() && <Subtitle text={clip.text} />}
+          {showLegacySubtitle && audioEnabled && clip.text && clip.text.trim() && <Subtitle text={clip.text} />}
         </LayoutTemplate>
       </ClipTransition>
     </AbsoluteFill>

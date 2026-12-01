@@ -11,7 +11,7 @@
 // testing that VideoEditor's *own* glue still works.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, userEvent } from '../helpers/render';
+import { render, userEvent } from '../helpers/render';
 import { useEditorStore } from '@/lib/editorStore';
 import { useAppStore } from '@/lib/store';
 import type { VideoClip, Subtitle } from '@/src/types';
@@ -150,5 +150,32 @@ describe('<VideoEditor /> side panel toggles (mutually exclusive via activePanel
     expect(useEditorStore.getState().activePanel).toBe('properties');
     await user.click(propertiesBtn);
     expect(useEditorStore.getState().activePanel).toBe('none');
+  });
+});
+
+
+describe('<VideoEditor /> subtitle hydration protection', () => {
+  const existingSubtitle: Subtitle = {
+    id: 'existing-caption', text: 'These captions should not disappear.',
+    startTime: 0, endTime: 2, position: 'bottom',
+    fontSize: 5, color: '#FFFFFF', align: 'center',
+  };
+
+  it('preserves the active captions when a transient empty initialSubtitles prop arrives', async () => {
+    const onSaveDraft = vi.fn().mockResolvedValue(undefined);
+    const clips = [sampleClip()];
+    const { rerender } = render(
+      <VideoEditor clips={clips} {...REQUIRED_PROPS}
+        initialSubtitles={[existingSubtitle]} onSaveDraft={onSaveDraft} />,
+    );
+    // A parent store rerender used to overwrite VideoEditor's live timeline.
+    rerender(
+      <VideoEditor clips={clips} {...REQUIRED_PROPS}
+        initialSubtitles={STABLE_EMPTY_SUBTITLES} onSaveDraft={onSaveDraft} />,
+    );
+    const user = userEvent.setup();
+    await user.click(document.getElementById('save-draft-button')!);
+    expect(onSaveDraft).toHaveBeenCalledTimes(1);
+    expect(onSaveDraft).toHaveBeenCalledWith([existingSubtitle]);
   });
 });

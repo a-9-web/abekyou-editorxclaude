@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isLocalStudioRequest } from '@/lib/studio/local-access';
 import { existsSync } from 'fs';
 import path from 'path';
-import { bundle } from '@remotion/bundler';
-import {
-  selectComposition,
-  renderMedia,
-  makeCancelSignal,
-} from '@remotion/renderer';
+import { mkdir, rename, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readProject, ProjectStorageError } from '@/lib/studio/project-fs';
+import { studioExportTarget } from '@/lib/studio/export-target';
 
 // Remotion throws this exact message from renderMedia() when its cancelSignal
 // fires. The helper `isUserCancelledRender` is internal (not re-exported from
@@ -192,6 +191,28 @@ export async function POST(request: NextRequest) {
     audioEnabled,
   } = validation.project;
 
+  // Generic editor rendering remains unchanged. Studio opts into direct,
+  // local-only project storage with an existing, validated project slug.
+  const requestedSlug = body && typeof body === 'object' && !Array.isArray(body)
+    ? (body as Record<string,unknown>).projectSlug : undefined;
+  let studioTarget: ReturnType<typeof studioExportTarget> | null = null;
+  if (requestedSlug !== undefined) {
+    if (!isLocalStudioRequest(request)) {
+      releaseSlot();
+      return NextResponse.json({error:'Project rendering is localhost only.'},{status:403});
+    }
+    try {
+      if (typeof requestedSlug !== 'string') throw new ProjectStorageError('Invalid project slug.',400);
+      studioTarget = studioExportTarget(requestedSlug,resolution);
+      await readProject(studioTarget.slug);
+    } catch(err) {
+      releaseSlot();
+      return NextResponse.json({
+        error: err instanceof ProjectStorageError ? err.message : 'Invalid Studio export request.',
+      },{status:err instanceof ProjectStorageError ? err.status : 400});
+    }
+  }
+
   const origin = getRenderOrigin();
 
   // Reject rather than silently drop: a disallowed URL that resolved to null
@@ -208,6 +229,7 @@ export async function POST(request: NextRequest) {
     ...clip,
     imageUrl: resolveOrReject(clip.imageUrl),
     audioUrl: resolveOrReject(clip.audioUrl) || '',
+    sfxUrl: resolveOrReject(clip.sfxUrl) || '',
   }));
   const resolvedBgmUrl = resolveOrReject(bgmUrl);
 
@@ -240,7 +262,9 @@ export async function POST(request: NextRequest) {
   };
 
   const outputName = `output-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp4`;
-  const outputLocation = path.join(process.cwd(), 'public', 'uploads', 'output', outputName);
+  const outputLocation = studioTarget
+    ? path.join(studioTarget.directory, studioTarget.filename.replace(/\.mp4$/,'.render-'+randomUUID()+'.mp4'))
+    : path.join(process.cwd(), 'public', 'uploads', 'output', outputName);
 
   const encoder = new TextEncoder();
 
@@ -276,6 +300,13 @@ export async function POST(request: NextRequest) {
       };
 
       try {
+        // Defer the heavy Remotion server modules until a validated render request
+        // actually starts. Other API routes and normal page requests do not load them.
+        const [{ bundle }, { selectComposition, renderMedia, makeCancelSignal }] = await Promise.all([
+          import('@remotion/bundler'),
+          import('@remotion/renderer'),
+        ]);
+        if (studioTarget) await mkdir(studioTarget.directory,{recursive:true});
         send({
           type: 'progress',
           phase: 'bundling',
@@ -339,10 +370,13 @@ export async function POST(request: NextRequest) {
           },
         });
 
+        // Never expose an incomplete MP4 as the project's last good export.
+        // Remotion writes to a unique sibling, then we atomically publish it.
+        if (studioTarget) await rename(outputLocation,studioTarget.file);
         send({
           type: 'done',
-          videoUrl: `/uploads/output/${outputName}`,
-          filename: outputName,
+          videoUrl: studioTarget ? studioTarget.url : `/uploads/output/${outputName}`,
+          filename: studioTarget ? studioTarget.filename : outputName,
         });
       } catch (err) {
         if (isUserCancelledRender(err)) {
@@ -359,6 +393,7 @@ export async function POST(request: NextRequest) {
           error: `Render failed. Reference: ${errorId}`,
         });
       } finally {
+        if(studioTarget) await rm(outputLocation,{force:true}).catch(()=>{});
         releaseSlot();
         // Expire old uploads/outputs. Self-throttling; not awaited so it
         // cannot hold the stream open.

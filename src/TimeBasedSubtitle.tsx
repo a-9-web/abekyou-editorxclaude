@@ -3,6 +3,8 @@ import { debug, info, warn, logError } from '../lib/utils/logger.client';
 import React from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig, interpolate, Easing } from 'remotion';
 import { Subtitle } from './types';
+import { activeWordAtFrame } from '@/lib/studio/word-timings';
+import { contrastOnAccent, rgbaFromHex } from '@/lib/subtitlePresets';
 
 interface TimeBasedSubtitleProps {
   subtitles: Subtitle[];
@@ -176,6 +178,12 @@ export const TimeBasedSubtitle: React.FC<TimeBasedSubtitleProps> = ({ subtitles,
   
   // alignの取得（後方互換性のため）
   const align = activeSubtitle.align || 'center';
+  const channelPreset = activeSubtitle.channelPreset || 'highlight';
+  const accent = /^#[0-9a-fA-F]{6}$/.test(activeSubtitle.accentColor ?? '')
+    ? activeSubtitle.accentColor! : '#a5b4fc';
+  const boxOpacity = Math.max(0, Math.min(1, activeSubtitle.boxOpacity ?? 0.68));
+  const activeIndex = activeSubtitle.wordTimings?.length
+    ? activeWordAtFrame(activeSubtitle.wordTimings, frame, fps) : -1;
   
   return (
     <AbsoluteFill
@@ -190,10 +198,12 @@ export const TimeBasedSubtitle: React.FC<TimeBasedSubtitleProps> = ({ subtitles,
           // 背景色がない場合は完全に透明（backdropFilterもnone）
           background: hasBackground ? backgroundColor : 'transparent',
           backdropFilter: hasBackground ? 'none' : 'none', // 背景色がない場合はブラー効果もなし
-          padding: '16px 24px',
-          borderRadius: '12px',
+          padding: channelPreset === 'documentary' ? '12px 22px' : '16px 24px',
+          borderRadius: channelPreset === 'documentary' ? '4px' : '12px',
           textAlign: align,
-          whiteSpace: 'nowrap', // 改行を防ぐ
+          whiteSpace: 'normal', // Allow a caption line to wrap on narrow previews
+          maxWidth: '90%',
+          width: 'max-content',
           boxShadow: hasBackground ? '0 4px 20px rgba(0, 0, 0, 0.5)' : 'none',
           border: hasBackground ? '1px solid rgba(255, 255, 255, 0.1)' : 'none',
           display: 'inline-block',
@@ -209,14 +219,58 @@ export const TimeBasedSubtitle: React.FC<TimeBasedSubtitleProps> = ({ subtitles,
             lineHeight: lineHeight,
             textShadow: textShadow,
             letterSpacing: letterSpacing,
-            textTransform: textTransform,
+            textTransform: channelPreset === 'impact' ? 'uppercase' : textTransform,
+            ...(channelPreset === 'impact' ? { fontFamily: 'Impact, Anton, Arial Black, sans-serif', fontWeight: 900 } : {}),
             ...(webkitTextStroke ? {
               WebkitTextStroke: webkitTextStroke,
               paintOrder: 'stroke fill',
             } : {}),
           }}
         >
-          {activeSubtitle.text}
+          {activeSubtitle.wordTimings?.length &&
+          activeSubtitle.wordTimings.map(t => t.word).join(' ') === activeSubtitle.text
+            ? activeSubtitle.wordTimings.map((timing, index) => {
+              const isActive = index === activeIndex;
+              // Stable bold ghost reserves maximum glyph width on every frame.
+              // The visible overlay shares its grid cell; paint/transform
+              // changes cannot expand or compress adjacent word positions.
+              const scale = isActive && channelPreset !== 'documentary' ? 1.06 : 1;
+              const pop = channelPreset === 'pop-box';
+              const impact = channelPreset === 'impact';
+              const activeColor = pop ? contrastOnAccent(accent)
+                : channelPreset === 'documentary' ? rgbaFromHex(accent, .72) : accent;
+              const wordColor = isActive ? activeColor : activeSubtitle.color;
+              const glow = channelPreset === 'highlight' && isActive
+                ? '0 0 8px ' + rgbaFromHex(accent,.8) + ', 0 0 18px ' + rgbaFromHex(accent,.38)
+                : impact ? '0 2px 2px #000, 0 0 9px #000' : 'none';
+              return <React.Fragment key={index}>
+                {index > 0 ? ' ' : ''}
+                <span data-word-container={timing.word} data-active={isActive ? 'true' : 'false'}
+                  style={{ display: 'inline-grid', verticalAlign: 'baseline', position: 'relative',
+                    whiteSpace: 'pre', isolation: 'isolate' }}>
+                  <span data-bold-reservation="true" aria-hidden="true"
+                    style={{ gridArea: '1 / 1', visibility: 'hidden', fontWeight: 900,
+                      whiteSpace: 'pre', pointerEvents: 'none', height: 'auto', width: 'max-content' }}>
+                    {timing.word}
+                  </span>
+                  <span data-visible-word="true" style={{
+                    gridArea: '1 / 1', placeSelf: 'center', display: 'inline-block',
+                    fontWeight: isActive ? 900 : fontWeight, color: wordColor,
+                    whiteSpace: 'pre', position: 'relative',
+                    transform: 'scale(' + scale + ')', transformOrigin: 'center',
+                    transition: 'none',
+                    ...(isActive && pop ? {
+                      backgroundColor: rgbaFromHex(accent, boxOpacity),
+                      borderRadius: '0.24em', padding: '0 0.16em', margin: '0 -0.16em',
+                    } : {}),
+                    ...(isActive && channelPreset === 'highlight' ? { textShadow: glow } : {}),
+                    ...(impact ? { WebkitTextStroke: '2px #080808', paintOrder: 'stroke fill' } : {}),
+                  }}>
+                    {timing.word}
+                  </span>
+                </span>
+              </React.Fragment>;
+            }) : activeSubtitle.text}
         </p>
       </div>
     </AbsoluteFill>

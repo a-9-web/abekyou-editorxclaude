@@ -52,6 +52,7 @@ interface VideoEditorProps {
   isSavingDraft?: boolean;
   videoUrl?: string | null; // 完成した動画のURL（オプション）
   initialSubtitles?: Subtitle[]; // 初期字幕データ（完成動画から読み込む場合）
+  returnPath?: string; // destination when leaving the editor
   bgmUrl?: string | null; // BGMのURL（外部から受け取る）
   bgmVolume?: number; // BGMの音量（外部から受け取る）
   onBgmUrlChange?: (url: string | null) => void; // BGM URLの変更ハンドラ
@@ -73,6 +74,7 @@ export function VideoEditor({
   isSavingDraft = false,
   videoUrl = null,
   initialSubtitles = [],
+  returnPath = '/',
   bgmUrl: externalBgmUrl = null, // 外部から受け取ったBGM URL
   bgmVolume: externalBgmVolume = 0.3, // 外部から受け取ったBGM音量
   onBgmUrlChange,
@@ -257,35 +259,29 @@ export function VideoEditor({
     }
   }, [clips]); // 依存配列を最小限に
 
-  // initialSubtitlesが変更された場合（完成動画が読み込まれた場合）に字幕を更新
+  // An incoming subtitle prop is a project snapshot, not an instruction to
+  // overwrite the editor's live subtitle track. New array identities happen
+  // frequently during navigation; never discard actual unsaved edits.
   useEffect(() => {
-    // initialSubtitlesが変更された場合は、常に字幕を更新
-    // 空の配列の場合はクリア、それ以外の場合は設定
-    const newSubtitles = JSON.parse(JSON.stringify(initialSubtitles));
-    
-    // 前のプロジェクトの字幕が残らないように、必ず新しい配列で置き換える
+    const newSubtitles = structuredClone(initialSubtitles);
+    if (JSON.stringify(newSubtitles) === JSON.stringify(initialSubtitlesRef.current)) return;
+    // An empty incoming snapshot is not an instruction to delete a nonempty
+    // live track. Deliberate subtitle deletion is an editor action instead.
+    if (newSubtitles.length === 0 && subtitles.length > 0) {
+      debug('[VideoEditor] Ignored transient empty subtitle snapshot.');
+      return;
+    }
+    if (JSON.stringify(subtitles) !== JSON.stringify(initialSubtitlesRef.current)) {
+      debug('[VideoEditor] Kept locally edited subtitles; ignored changed incoming snapshot.');
+      return;
+    }
     setSubtitles(newSubtitles);
-    
-    // 初期状態も更新
     initialSubtitlesRef.current = newSubtitles;
-    
-    // 選択状態もクリア（新しいプロジェクトに切り替わった場合）
-    if (initialSubtitles.length === 0) {
+    if (newSubtitles.length === 0) {
       setSelectedSubtitleIds([]);
       setShowSubtitleEditor(false);
     }
-    
-    debug('[VideoEditor] initialSubtitlesが変更されました:', {
-      count: initialSubtitles.length,
-      isArray: Array.isArray(initialSubtitles),
-      subtitles: initialSubtitles,
-      previousCount: subtitles.length,
-      hasVideoUrl: !!videoUrl,
-    });
-    
-    // 字幕シーケンスが存在する場合は、自動的に字幕編集パネルを表示しない
-    // （ユーザーが手動で選択する必要がある）
-  }, [initialSubtitles, videoUrl]);
+  }, [initialSubtitles]);
 
   // 外部から受け取ったBGM URLが変更されたときに内部状態を更新
   useEffect(() => {
@@ -1344,50 +1340,14 @@ export function VideoEditor({
     }
   }, []);
 
-  // videoUrlが変更された時に埋め込み字幕を無効化し、字幕ステートをクリア
+  // Switching between completed video and editable composition must never
+  // erase the user's subtitle timeline. Suppress only embedded HTML captions.
   useEffect(() => {
-    if (videoUrl) {
-      debug('[VideoEditor] videoUrlが変更されました、字幕をクリアして埋め込み字幕を無効化します');
-      
-      // 完成動画が読み込まれた場合、字幕ステートをクリア（動画に埋め込まれている字幕を使用）
-      setSubtitles([]);
-      initialSubtitlesRef.current = [];
-      setSelectedSubtitleIds([]);
-      setShowSubtitleEditor(false);
-      
-      if (videoRef.current) {
-        // 少し待ってから無効化（ビデオの読み込みを待つ）
-        const timer = setTimeout(() => {
-          disableEmbeddedSubtitles();
-        }, 100);
-        
-        // 定期的に無効化をチェック（念のため）
-        const intervalTimer = setInterval(() => {
-          if (videoRef.current && videoRef.current.textTracks && videoRef.current.textTracks.length > 0) {
-            for (let i = 0; i < videoRef.current.textTracks.length; i++) {
-              if (videoRef.current.textTracks[i].mode !== 'disabled') {
-                debug('[VideoEditor] 有効な字幕トラックを検出、再度無効化します');
-                disableEmbeddedSubtitles();
-                break;
-              }
-            }
-          }
-        }, 500); // 500msごとにチェック
-        
-        return () => {
-          clearTimeout(timer);
-          clearInterval(intervalTimer);
-        };
-      }
-    } else {
-      // videoUrlがクリアされた場合（下書き編集モードなど）、字幕をクリア
-      debug('[VideoEditor] videoUrlがクリアされました、字幕をクリアします');
-      setSubtitles([]);
-      initialSubtitlesRef.current = [];
-      setSelectedSubtitleIds([]);
-      setShowSubtitleEditor(false);
-    }
+    if (!videoUrl || !videoRef.current) return;
+    const timer = setTimeout(() => disableEmbeddedSubtitles(), 100);
+    return () => clearTimeout(timer);
   }, [videoUrl, disableEmbeddedSubtitles]);
+
 
   // 直近コミット済みのクリップ配列。ドラッグ中の mousemove クロージャからでも
   // 「1つ前の値」を正しく読むために使う。
@@ -1700,9 +1660,9 @@ export function VideoEditor({
       setShowExitConfirmDialog(true);
     } else {
       // 変更がない場合は直接トップに戻る
-      router.push('/');
+      router.push(returnPath);
     }
-  }, [hasUnsavedChanges, onSaveDraft, router]);
+  }, [hasUnsavedChanges, onSaveDraft, router, returnPath]);
   
   // 確認ダイアログで下書き保存を選択
   const handleSaveAndExit = useCallback(async () => {
@@ -1710,19 +1670,19 @@ export function VideoEditor({
       try {
         await onSaveDraft(subtitles); // 字幕データを渡す
         setShowExitConfirmDialog(false);
-        router.push('/');
+        router.push(returnPath);
       } catch (error) {
         logError('Failed to save draft:', error);
         alert(t('alert.draftSaveFailed'));
       }
     }
-  }, [onSaveDraft, router, subtitles]);
+  }, [onSaveDraft, router, subtitles, returnPath]);
   
   // 確認ダイアログで保存せずに戻るを選択
   const handleExitWithoutSaving = useCallback(() => {
     setShowExitConfirmDialog(false);
-    router.push('/');
-  }, [router]);
+    router.push(returnPath);
+  }, [router, returnPath]);
 
   // プレビュー内の字幕ドラッグ開始
   const handleSubtitlePreviewDragStart = useCallback((e: React.MouseEvent, subtitle: Subtitle) => {
@@ -1892,9 +1852,9 @@ export function VideoEditor({
       index: selectedClipIndex + 1,
       totalClips: clips.length + 1,
       // audioStartTime は「音声ファイル内の秒数」。タイムライン上の cutPosition 秒は
-      // 1.2倍速再生のぶんだけ多くファイルを消費するため、そのまま足すと
-      // 2つ目の冒頭でナレーションが約20%巻き戻って重複していた。
-      audioStartTime: originalAudioStartTime + timelineToAudioOffset(cutPosition),
+      // このクリップに設定された再生速度を使って音声ファイルの時間に変換する。
+      // デフォルトは通常速度 1.0x。
+      audioStartTime: originalAudioStartTime + timelineToAudioOffset(cutPosition, clip.narrationPlaybackRate ?? 1.0),
     };
     
     let updatedClips = [...clips];
@@ -1951,8 +1911,8 @@ export function VideoEditor({
       updatedClips[targetClipIndex] = {
         ...targetClip,
         duration: newDuration,
-        // タイムライン秒 → 音声ファイル秒への換算が必要（1.2倍速再生のため）。
-        audioStartTime: originalAudioStartTime + timelineToAudioOffset(cutPosition),
+        // タイムライン秒 → 音声ファイル秒にクリップ固有の速度で換算。
+        audioStartTime: originalAudioStartTime + timelineToAudioOffset(cutPosition, targetClip.narrationPlaybackRate ?? 1.0),
       };
       
       // インデックスを更新
@@ -1990,8 +1950,8 @@ export function VideoEditor({
           updatedClips[targetClipIndex] = {
             ...targetClip,
             duration: remainingDuration,
-            // タイムライン秒 → 音声ファイル秒への換算が必要（1.2倍速再生のため）。
-            audioStartTime: originalTargetAudioStartTime + timelineToAudioOffset(gapDuration),
+            // タイムライン秒 → 音声ファイル秒にクリップ固有の速度で換算。
+            audioStartTime: originalTargetAudioStartTime + timelineToAudioOffset(gapDuration, targetClip.narrationPlaybackRate ?? 1.0),
           };
         } else {
           // 現在のクリップを削除
@@ -2090,8 +2050,8 @@ export function VideoEditor({
           updatedClips[nextClipIndex - (newDuration > 0 ? 0 : 1)] = {
             ...nextClip,
             duration: remainingDuration,
-            // タイムライン秒 → 音声ファイル秒への換算が必要（1.2倍速再生のため）。
-            audioStartTime: originalNextAudioStartTime + timelineToAudioOffset(gapDuration),
+            // タイムライン秒 → 音声ファイル秒にクリップ固有の速度で換算。
+            audioStartTime: originalNextAudioStartTime + timelineToAudioOffset(gapDuration, nextClip.narrationPlaybackRate ?? 1.0),
           };
         } else {
           // 次のクリップを削除

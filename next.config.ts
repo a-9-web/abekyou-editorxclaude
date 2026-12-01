@@ -1,10 +1,15 @@
 import type { NextConfig } from "next";
 import path from "node:path";
 import createNextIntlPlugin from 'next-intl/plugin';
+import { PRIVATE_LAN_DEV_ORIGINS } from './lib/studio/dev-origin-policy';
 
 const withNextIntl = createNextIntlPlugin('./i18n/request.ts');
 
 const nextConfig: NextConfig = {
+  // Permit development resources from private LAN IPv4 hosts so the app
+  // keeps working when the router changes this PC's DHCP address. Patterns
+  // are limited to RFC1918 ranges; Next.js applies this only in dev mode.
+  allowedDevOrigins: [...PRIVATE_LAN_DEV_ORIGINS],
   experimental: {
     // Because proxy.ts matches /api/upload, Next clones the request body
     // through a size-capped stream. The default cap is 10MB and overflow is

@@ -72,3 +72,16 @@ ENV/
 # OS
 .DS_Store
 Thumbs.db
+
+
+# User-owned Studio projects, scripts, media and rendered videos are private
+# runtime artifacts. Never commit project.json or generated media to Git.
+# Keep the empty root directory with a .gitkeep file.
+/public/projects/*
+!/public/projects/.gitkeep
+
+# Local API credentials — never expose or commit to version control.
+/.studio-private/
+/public/storage/gemini_keys.json
+
+/.studio-private-test/

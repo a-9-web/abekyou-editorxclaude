@@ -66,6 +66,13 @@ function isCrossSiteMutation(request: NextRequest): boolean {
 }
 
 export function proxy(request: NextRequest) {
+  // Public project media must be fetchable by Remotion, but the manifest,
+  // script and direction prompts are private on-disk source documents.
+  // Do not expose these static files as publicly browsable URLs.
+  if (/^\/storage\/gemini_keys\.json$/.test(request.nextUrl.pathname) ||
+      /^\/projects\/[a-z0-9-]+\/(?:project\.json|transcript\/|direction\/)/.test(request.nextUrl.pathname)) {
+    return applySecurityHeaders(NextResponse.json({ error: 'Not found' }, { status: 404 }));
+  }
   if (isCrossSiteMutation(request)) {
     return applySecurityHeaders(
       NextResponse.json({ error: 'Cross-site requests are not allowed' }, { status: 403 }),

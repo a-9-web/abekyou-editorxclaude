@@ -1,4 +1,6 @@
-export type VideoResolution = '720p' | '1080p';
+import type { WordTiming } from '@/lib/studio/word-timings';
+
+export type VideoResolution = '240p' | '360p' | '480p' | '720p' | '1080p';
 export type VideoAspectRatio = '16:9' | '9:16' | '1:1';
 
 export interface ResolutionConfig {
@@ -9,6 +11,21 @@ export interface ResolutionConfig {
 
 // アスペクト比ごとの解像度設定
 export const RESOLUTIONS: Record<VideoResolution, Record<VideoAspectRatio, ResolutionConfig>> = {
+  '480p': {
+    '16:9': { width: 854, height: 480, label: '480p' },
+    '9:16': { width: 480, height: 854, label: '480p vertical' },
+    '1:1': { width: 480, height: 480, label: '480p square' },
+  },
+  '360p': {
+    '16:9': { width: 640, height: 360, label: '360p' },
+    '9:16': { width: 360, height: 640, label: '360p vertical' },
+    '1:1': { width: 360, height: 360, label: '360p square' },
+  },
+  '240p': {
+    '16:9': { width: 426, height: 240, label: '240p' },
+    '9:16': { width: 240, height: 426, label: '240p vertical' },
+    '1:1': { width: 240, height: 240, label: '240p square' },
+  },
   '720p': {
     '16:9': { width: 1280, height: 720, label: '720p (HD)' },
     '9:16': { width: 720, height: 1280, label: '720p (縦型)' },
@@ -39,6 +56,8 @@ export interface ProductVideoProps {
 
 export type TransitionType = 'none' | 'fade' | 'slideLeft' | 'slideRight' | 'slideUp' | 'slideDown' | 'wipeLeft' | 'wipeRight' | 'zoomIn' | 'zoomOut' | 'crossfade' | 'slide' | 'zoom' | 'wipe' | 'blur';
 
+export type ClipVisualCue = { kind: 'hold' | 'zoom' | 'highlight'; focus: 'left' | 'center' | 'right'; color: 'green' | 'red' | 'yellow' | 'blue'; start: number; end: number }; // normalized 0..1 scene time
+
 export interface VideoClip {
   plotName: string;
   text: string;
@@ -50,6 +69,12 @@ export interface VideoClip {
   index: number;
   totalClips?: number; // 総クリップ数
   imageEffect?: 'none' | 'kenBurns' | 'zoom' | 'pan' | 'zoomOut' | 'pulse'; // 画像アニメーション効果（デフォルト: 'none'）
+  studioSceneId?: string; // Stable Studio scene identity through editor reordering and duplicated clip names
+  sfxUrl?: string; // Optional local sound effect played at the start of the clip
+  sfxVolume?: number; // 0-1 sound effect mix level
+  visualCues?: ClipVisualCue[]; // Editorial motion and accent overlays on an existing image
+  studioLayout?: boolean; // True uses distraction-free fullscreen instead of alternating product templates
+  narrationPlaybackRate?: number; // Optional per-clip narration playback rate; Studio uses 1.0 for natural speech.
   audioStartTime?: number; // 音声の開始位置（秒、カット時に使用）
   transitionType?: TransitionType; // トランジションの種類（デフォルト: 'none'）
   transitionDuration?: number; // トランジションの長さ（秒、デフォルト: 0.5）
@@ -62,6 +87,12 @@ export interface Subtitle {
   text: string;
   startTime: number; // 開始時間（秒）
   endTime: number; // 終了時間（秒）
+  /** Exact absolute VIDEO-timeline word timestamps in milliseconds (optional). */
+  wordTimings?: WordTiming[];
+  accentColor?: string; // Channel's active spoken word color; only applied with valid timings
+  channelPreset?: 'highlight' | 'documentary' | 'pop-box' | 'impact';
+  /** Channel caption background/box opacity; kept separate from entire subtitle opacity. */
+  boxOpacity?: number;
   position: 'top' | 'center' | 'bottom'; // 位置（後方互換性のため残す）
   fontSize: number; // フォントサイズ（プレビュー高さに対するパーセンテージ、例：5 = 5%）
   fontSizePercent?: number; // フォントサイズ（プレビュー高さに対するパーセンテージ、優先度: fontSizePercent > fontSize）

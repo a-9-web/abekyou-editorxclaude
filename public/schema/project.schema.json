@@ -4,23 +4,34 @@
   "title": "Abekyo Project",
   "description": "A complete Abekyo Editor project: the exact JSON accepted by POST /api/render and POST /api/project/validate. Generate this from any program or LLM, then POST it to a running Abekyo server to get an MP4 back.",
   "type": "object",
-  "required": ["clips", "resolution", "aspectRatio"],
+  "required": [
+    "clips",
+    "resolution",
+    "aspectRatio"
+  ],
   "additionalProperties": true,
   "properties": {
     "clips": {
       "type": "array",
       "minItems": 1,
       "description": "Ordered timeline of scenes. Each clip shows an image or video, optionally with narration audio. Clips play back-to-back; total video length is the sum of clip durations.",
-      "items": { "$ref": "#/$defs/clip" }
+      "items": {
+        "$ref": "#/$defs/clip"
+      }
     },
     "subtitles": {
       "type": "array",
       "description": "Time-based subtitle overlays. Times are absolute seconds from the start of the video, independent of clip boundaries.",
-      "items": { "$ref": "#/$defs/subtitle" },
+      "items": {
+        "$ref": "#/$defs/subtitle"
+      },
       "default": []
     },
     "bgmUrl": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "Background-music audio URL. Same-origin path (e.g. /uploads/audio/track.mp3, as returned by POST /api/upload) or an absolute URL on a host listed in RENDER_ALLOWED_MEDIA_HOSTS.",
       "default": null
     },
@@ -38,19 +49,32 @@
       "default": 0
     },
     "bgmEndTime": {
-      "type": ["number", "null"],
+      "type": [
+        "number",
+        "null"
+      ],
       "minimum": 0,
       "description": "Position in the BGM file where playback stops, in seconds. null plays to the end.",
       "default": null
     },
     "resolution": {
       "type": "string",
-      "enum": ["720p", "1080p"],
+      "enum": [
+        "240p",
+        "360p",
+        "480p",
+        "720p",
+        "1080p"
+      ],
       "description": "Output resolution tier. Combined with aspectRatio to pick pixel dimensions (e.g. 1080p + 16:9 = 1920x1080)."
     },
     "aspectRatio": {
       "type": "string",
-      "enum": ["16:9", "9:16", "1:1"],
+      "enum": [
+        "16:9",
+        "9:16",
+        "1:1"
+      ],
       "description": "Output aspect ratio: 16:9 landscape, 9:16 vertical (Shorts/Reels/TikTok), 1:1 square."
     },
     "productName": {
@@ -65,7 +89,10 @@
   },
   "$defs": {
     "mediaUrl": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "description": "Same-origin path (/uploads/...) or an absolute http(s) URL on an allowed host."
     },
     "clip": {
@@ -106,7 +133,14 @@
         },
         "imageEffect": {
           "type": "string",
-          "enum": ["none", "kenBurns", "zoom", "pan", "zoomOut", "pulse"],
+          "enum": [
+            "none",
+            "kenBurns",
+            "zoom",
+            "pan",
+            "zoomOut",
+            "pulse"
+          ],
           "description": "Motion effect applied to the clip's image.",
           "default": "none"
         },
@@ -118,7 +152,23 @@
         },
         "transitionType": {
           "type": "string",
-          "enum": ["none", "fade", "slideLeft", "slideRight", "slideUp", "slideDown", "wipeLeft", "wipeRight", "zoomIn", "zoomOut", "crossfade", "slide", "zoom", "wipe", "blur"],
+          "enum": [
+            "none",
+            "fade",
+            "slideLeft",
+            "slideRight",
+            "slideUp",
+            "slideDown",
+            "wipeLeft",
+            "wipeRight",
+            "zoomIn",
+            "zoomOut",
+            "crossfade",
+            "slide",
+            "zoom",
+            "wipe",
+            "blur"
+          ],
           "description": "Transition into this clip from the previous one.",
           "default": "none"
         },
@@ -137,24 +187,108 @@
         "position": {
           "type": "object",
           "description": "Image offset in percent of frame size.",
-          "required": ["x", "y"],
+          "required": [
+            "x",
+            "y"
+          ],
           "properties": {
-            "x": { "type": "number" },
-            "y": { "type": "number" }
+            "x": {
+              "type": "number"
+            },
+            "y": {
+              "type": "number"
+            }
           }
+        },
+        "sfxUrl": {
+          "type": "string",
+          "description": "Optional same-origin sound-effect URL played at the beginning of this clip. Empty string disables it."
+        },
+        "sfxVolume": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Per-clip sound effect volume, 0–1. Defaults to 0.5."
+        },
+        "narrationPlaybackRate": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2,
+          "description": "Optional narration playback rate. Studio sets 1.0 to preserve the voice provider's natural speed; legacy clips default to 1.2."
+        },
+        "visualCues": {
+          "type": "array",
+          "maxItems": 8,
+          "description": "Within-scene reuse of existing image with timed camera focus or soft highlight, no extra image generation.",
+          "items": {
+            "type": "object",
+            "required": [
+              "kind",
+              "focus",
+              "color",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "hold",
+                  "zoom",
+                  "highlight"
+                ]
+              },
+              "focus": {
+                "enum": [
+                  "left",
+                  "center",
+                  "right"
+                ]
+              },
+              "color": {
+                "enum": [
+                  "green",
+                  "red",
+                  "yellow",
+                  "blue"
+                ]
+              },
+              "start": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "end": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
+          }
+        },
+        "studioLayout": {
+          "type": "boolean",
+          "description": "Use a consistent fullscreen composition instead of legacy rotating product layouts (Studio defaults true)."
         }
       }
     },
     "subtitle": {
       "type": "object",
-      "required": ["text", "startTime", "endTime"],
+      "required": [
+        "text",
+        "startTime",
+        "endTime"
+      ],
       "additionalProperties": true,
       "properties": {
         "id": {
           "type": "string",
           "description": "Unique subtitle id (any unique string; the editor uses timestamps). Recommended so the editor can address each subtitle."
         },
-        "text": { "type": "string", "description": "Text shown on screen. \\n breaks lines." },
+        "text": {
+          "type": "string",
+          "description": "Text shown on screen. \\n breaks lines."
+        },
         "startTime": {
           "type": "number",
           "minimum": 0,
@@ -167,7 +301,11 @@
         },
         "position": {
           "type": "string",
-          "enum": ["top", "center", "bottom"],
+          "enum": [
+            "top",
+            "center",
+            "bottom"
+          ],
           "description": "Coarse vertical anchor. Overridden by positionYPercent when set."
         },
         "fontSize": {
@@ -180,11 +318,21 @@
           "exclusiveMinimum": 0,
           "description": "Preferred over fontSize when present. Same unit."
         },
-        "color": { "type": "string", "description": "CSS text color, e.g. #ffffff." },
-        "backgroundColor": { "type": "string", "description": "CSS background color behind the text. Omit for none." },
+        "color": {
+          "type": "string",
+          "description": "CSS text color, e.g. #ffffff."
+        },
+        "backgroundColor": {
+          "type": "string",
+          "description": "CSS background color behind the text. Omit for none."
+        },
         "align": {
           "type": "string",
-          "enum": ["left", "center", "right"],
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ],
           "description": "Horizontal text alignment."
         },
         "positionYPercent": {
@@ -195,14 +343,95 @@
           "type": "number",
           "description": "Horizontal position, percent of frame width from the left."
         },
-        "fontFamily": { "type": "string" },
-        "fontWeight": { "type": "number", "minimum": 100, "maximum": 900 },
-        "textShadow": { "type": "string", "description": "CSS text-shadow value." },
-        "borderColor": { "type": "string", "description": "Text outline color." },
-        "borderWidth": { "type": "number", "minimum": 0, "description": "Text outline width in px." },
-        "letterSpacing": { "type": "string", "description": "CSS letter-spacing value." },
-        "lineHeight": { "type": "number", "exclusiveMinimum": 0 },
-        "textTransform": { "type": "string", "enum": ["none", "uppercase", "lowercase", "capitalize"] }
+        "fontFamily": {
+          "type": "string"
+        },
+        "fontWeight": {
+          "type": "number",
+          "minimum": 100,
+          "maximum": 900
+        },
+        "textShadow": {
+          "type": "string",
+          "description": "CSS text-shadow value."
+        },
+        "borderColor": {
+          "type": "string",
+          "description": "Text outline color."
+        },
+        "borderWidth": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Text outline width in px."
+        },
+        "letterSpacing": {
+          "type": "string",
+          "description": "CSS letter-spacing value."
+        },
+        "lineHeight": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "textTransform": {
+          "type": "string",
+          "enum": [
+            "none",
+            "uppercase",
+            "lowercase",
+            "capitalize"
+          ]
+        },
+        "wordTimings": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "description": "Optional globally absolute VIDEO timeline word intervals in milliseconds; generated from Edge TTS WordBoundary events.",
+          "items": {
+            "type": "object",
+            "required": [
+              "word",
+              "startMs",
+              "endMs"
+            ],
+            "properties": {
+              "word": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 180
+              },
+              "startMs": {
+                "type": "number",
+                "minimum": 0
+              },
+              "endMs": {
+                "type": "number",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "accentColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Optional active-word foreground color for word-aligned subtitles."
+        },
+        "channelPreset": {
+          "type": "string",
+          "enum": [
+            "highlight",
+            "documentary",
+            "pop-box",
+            "impact"
+          ],
+          "description": "Stable channel caption preset selection for preview and MP4"
+        },
+        "boxOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Independent background/pill alpha for channel captions"
+        }
       }
     }
   }

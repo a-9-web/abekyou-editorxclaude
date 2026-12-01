@@ -4,6 +4,7 @@ import path from 'path';
 import { detectMediaKind, type MediaKind } from './detect';
 import { sweepUploadsInBackground } from '@/lib/utils/retention';
 import { logError } from '@/lib/utils/logger';
+import { readProject, safeProjectSlug, ProjectStorageError, PROJECT_ROOT } from '@/lib/studio/project-fs';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -45,6 +46,24 @@ export async function POST(request: NextRequest) {
   try {
     const formData = await request.formData();
     const file = formData.get('file');
+    const rawSlug = formData.get('projectSlug');
+    const requestedKind = formData.get('projectKind');
+    if (requestedKind !== null && requestedKind !== 'assets' && requestedKind !== 'audio')
+      return NextResponse.json({error:'Invalid project media category.'},{status:400});
+    if (requestedKind !== null && rawSlug === null)
+      return NextResponse.json({error:'Project media category requires a project ID.'},{status:400});
+    if (rawSlug !== null && (typeof rawSlug !== 'string' || !rawSlug))
+      return NextResponse.json({error:'Invalid project ID.'},{status:400});
+    let projectSlug: string | null = null;
+    if (typeof rawSlug === 'string') {
+      try {
+        projectSlug = safeProjectSlug(rawSlug);
+        await readProject(projectSlug);
+      } catch (err) {
+        return NextResponse.json({error:err instanceof ProjectStorageError?err.message:'Project could not be loaded.'},
+          {status:err instanceof ProjectStorageError?err.status:500});
+      }
+    }
 
     if (!(file instanceof File)) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 });
@@ -63,6 +82,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (projectSlug && requestedKind !== null) {
+      const detectedGroup = subdir === 'audio' ? 'audio' : 'assets';
+      if (requestedKind !== detectedGroup)
+        return NextResponse.json({error:'File content does not match the requested project media category.'},{status:415});
+    }
     // The extension is derived from the *detected* kind, never from file.name.
     // Everything under public/ is served same-origin, so honouring a client
     // extension would let `pwn.html` (prefixed with two MPEG sync bytes to pass
@@ -73,7 +97,10 @@ export async function POST(request: NextRequest) {
       .replace(/[^a-zA-Z0-9_-]/g, '_')
       .slice(0, 100);
     const filename = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${stem}${safeExtension(file.name, subdir)}`;
-    const saveDir = path.join(process.cwd(), 'public', 'uploads', subdir);
+    const projectFolder = subdir === 'audio' ? 'audio' : 'assets';
+    const saveDir = projectSlug
+      ? path.join(PROJECT_ROOT,projectSlug,projectFolder)
+      : path.join(process.cwd(), 'public', 'uploads', subdir);
     const savePath = path.join(saveDir, filename);
 
     await mkdir(saveDir, { recursive: true });
@@ -81,10 +108,10 @@ export async function POST(request: NextRequest) {
 
     // Expire old uploads/outputs. Self-throttling, and intentionally not
     // awaited so it never delays the response.
-    void sweepUploadsInBackground();
+    if (!projectSlug) void sweepUploadsInBackground();
 
     return NextResponse.json({
-      url: `/uploads/${subdir}/${filename}`,
+      url: projectSlug ? `/projects/${projectSlug}/${projectFolder}/${filename}` : `/uploads/${subdir}/${filename}`,
       type: subdir,
       filename,
       size: file.size,

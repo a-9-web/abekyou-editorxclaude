@@ -82,4 +82,28 @@ describe('POST /api/project/validate — media-origin policy (mirrors /api/rende
     const json = await res.json();
     expect(json.errors.some((e: { path: string }) => e.path === 'bgmUrl')).toBe(true);
   });
+
+  it('rejects disallowed sound-effect URLs with the exact clip path', async () => {
+    const res = await callValidate({
+      ...validBody,
+      clips: [{ ...validBody.clips[0], sfxUrl: 'http://169.254.169.254/latest/meta-data' }],
+    });
+    expect(res.status).toBe(422);
+    const json = await res.json();
+    expect(json.errors.some((e: { path: string }) => e.path === 'clips[0].sfxUrl')).toBe(true);
+  });
+
+  it('permits same-origin and explicitly allowlisted sound-effect URLs', async () => {
+    const local = await callValidate({
+      ...validBody,
+      clips: [{ ...validBody.clips[0], sfxUrl: '/uploads/audio/whoosh.mp3' }],
+    });
+    expect(local.status).toBe(200);
+    process.env.RENDER_ALLOWED_MEDIA_HOSTS = 'cdn.example.com';
+    const allowed = await callValidate({
+      ...validBody,
+      clips: [{ ...validBody.clips[0], sfxUrl: 'https://cdn.example.com/whoosh.mp3' }],
+    });
+    expect(allowed.status).toBe(200);
+  });
 });

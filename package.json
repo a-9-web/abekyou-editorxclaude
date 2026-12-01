@@ -14,7 +14,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
@@ -23,20 +23,22 @@
     "i18n:check": "node scripts/check-i18n.mjs",
     "mcp": "node scripts/mcp-server.mjs",
     "remotion:studio": "remotion studio",
-    "remotion:render": "remotion render"
+    "remotion:render": "remotion render",
+    "test:voiceover": "vitest run tests/local-studio-access.test.ts tests/voiceover-page.test.tsx tests/voiceover-chunk-planner.test.ts tests/voiceover-production-route.test.ts tests/voiceover-history.test.ts tests/voiceover-single-request.test.ts tests/studio-voiceover-script.test.ts"
   },
   "dependencies": {
     "@remotion/bundler": "^4.0.0",
     "@remotion/cli": "^4.0.0",
     "@remotion/player": "^4.0.0",
     "@remotion/renderer": "^4.0.0",
-    "next": "^16.2.4",
+    "next": "^16.4.6",
     "next-intl": "^4.5.8",
+    "pdfjs-dist": "^5.4.296",
     "react": "19.2.0",
     "react-dom": "19.2.0",
     "remotion": "^4.0.0",
     "zustand": "^5.0.8",
-    "pdfjs-dist": "^5.4.296"
+    "kokoro-js": "^1.2.1"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4",
@@ -48,7 +50,7 @@
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "^4.1.5",
     "eslint": "^9",
-    "eslint-config-next": "^16.2.4",
+    "eslint-config-next": "^16.4.6",
     "jsdom": "^29.0.2",
     "tailwindcss": "^4",
     "typescript": "^5",

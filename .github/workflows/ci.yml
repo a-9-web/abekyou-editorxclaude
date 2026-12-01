@@ -9,7 +9,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/automation-studio]
   pull_request:
     branches: [main]
 
@@ -41,8 +41,20 @@ jobs:
           node-version: '24'
           cache: 'npm'
 
+      # Temporary until the previously uncommitted pdfjs-dist lock entries
+      # are committed. This does NOT make the branch reproducible yet.
+      - name: Reconcile feature-branch lockfile for test execution
+        if: github.ref_name == 'feat/automation-studio'
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          if ! git diff --quiet -- package-lock.json; then
+            echo "::warning::Commit the refreshed package-lock.json before merge; CI is repairing it only in the runner."
+          fi
+
       - name: Install dependencies
-        run: npm ci
+        # CI runners do not need the optional Linux CUDA execution provider.
+        # Keep ONNX Runtime's CPU support while avoiding its separate CUDA archive download.
+        run: npm ci --onnxruntime-node-install-cuda=skip
 
       # All checks below use `if: always()` so a single failure does not mask
       # the others. Each step's pass/fail is visible in the GitHub Actions UI.
@@ -54,6 +66,12 @@ jobs:
       - name: Unit tests (Vitest)
         if: always()
         run: npm test
+
+      - name: Edge word-stream Python syntax and CLI contract
+        if: always()
+        run: |
+          python3 -m py_compile scripts/edge_word_tts.py
+          python3 scripts/edge_word_tts.py --help > /dev/null
 
       - name: i18n key parity
         if: always()

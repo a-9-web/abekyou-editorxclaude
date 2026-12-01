@@ -95,7 +95,7 @@ function limitsFromEnv(): ProjectLimits {
   };
 }
 
-const RESOLUTIONS: readonly string[] = ['720p', '1080p'];
+const RESOLUTIONS: readonly string[] = ['240p','360p','480p','720p', '1080p'];
 const ASPECT_RATIOS: readonly string[] = ['16:9', '9:16', '1:1'];
 const IMAGE_EFFECTS: readonly string[] = ['none', 'kenBurns', 'zoom', 'pan', 'zoomOut', 'pulse'];
 const TRANSITIONS: readonly string[] = [
@@ -172,6 +172,12 @@ export function validateProject(input: unknown): ValidationResult {
       if (clip.imageUrl !== null && clip.imageUrl !== undefined && typeof clip.imageUrl !== 'string') {
         err(at('imageUrl'), 'imageUrl must be a string or null');
       }
+      if (clip.sfxUrl !== undefined && typeof clip.sfxUrl !== 'string') {
+        err(at('sfxUrl'), 'sfxUrl must be a string');
+      }
+      if (clip.sfxVolume !== undefined && (!isFiniteNumber(clip.sfxVolume) || clip.sfxVolume < 0 || clip.sfxVolume > 1)) {
+        err(at('sfxVolume'), 'sfxVolume must be between 0 and 1');
+      }
       if (clip.audioUrl !== undefined && typeof clip.audioUrl !== 'string') {
         err(at('audioUrl'), 'audioUrl must be a string (empty string for no narration)');
       }
@@ -202,6 +208,29 @@ export function validateProject(input: unknown): ValidationResult {
       }
       if (clip.transitionDuration !== undefined && (!isFiniteNumber(clip.transitionDuration) || clip.transitionDuration <= 0)) {
         err(at('transitionDuration'), 'transitionDuration must be a positive number (seconds)');
+      }
+      if (clip.studioLayout !== undefined && typeof clip.studioLayout !== 'boolean') {
+        err(at('studioLayout'), 'studioLayout must be a boolean');
+      }
+      if (clip.visualCues !== undefined) {
+        const kinds = ['hold', 'zoom', 'highlight'];
+        const focuses = ['left', 'center', 'right'];
+        const colors = ['green', 'red', 'yellow', 'blue'];
+        if (!Array.isArray(clip.visualCues) || clip.visualCues.length > 8) {
+          err(at('visualCues'), 'visualCues must be an array with up to 8 visual action beats');
+        } else {
+          clip.visualCues.forEach((cue, cueIndex) => {
+            if (!isRecord(cue) || !kinds.includes(String(cue.kind)) ||
+                !focuses.includes(String(cue.focus)) || !colors.includes(String(cue.color)) ||
+                !isFiniteNumber(cue.start) || !isFiniteNumber(cue.end) ||
+                cue.start < 0 || cue.end > 1 || cue.end - cue.start < 0.06) {
+              err(at('visualCues[' + cueIndex + ']'), 'cue must specify valid kind, focus, color and a time interval within 0..1');
+            }
+          });
+        }
+      }
+      if (clip.narrationPlaybackRate !== undefined && (!isFiniteNumber(clip.narrationPlaybackRate) || clip.narrationPlaybackRate < 0.5 || clip.narrationPlaybackRate > 2)) {
+        err(at('narrationPlaybackRate'), 'narrationPlaybackRate must be between 0.5 and 2');
       }
       if (clip.audioStartTime !== undefined && (!isFiniteNumber(clip.audioStartTime) || clip.audioStartTime < 0)) {
         err(at('audioStartTime'), 'audioStartTime must be a number >= 0 (seconds)');
@@ -273,6 +302,35 @@ export function validateProject(input: unknown): ValidationResult {
       }
       if (sub.fontWeight !== undefined && (!isFiniteNumber(sub.fontWeight) || sub.fontWeight < 100 || sub.fontWeight > 900)) {
         err(at('fontWeight'), 'fontWeight must be a number between 100 and 900');
+      }
+      if (sub.accentColor !== undefined &&
+          (typeof sub.accentColor !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(sub.accentColor))) {
+        err(at('accentColor'), 'accentColor must be a six-digit hex RGB color');
+      }
+      if (sub.channelPreset !== undefined && !['highlight','documentary','pop-box','impact'].includes(String(sub.channelPreset))) {
+        err(at('channelPreset'), 'channelPreset must be a supported channel caption style');
+      }
+      if (sub.boxOpacity !== undefined && (!isFiniteNumber(sub.boxOpacity) || sub.boxOpacity < 0 || sub.boxOpacity > 1)) {
+        err(at('boxOpacity'), 'boxOpacity must be a number between 0 and 1');
+      }
+      if (sub.wordTimings !== undefined) {
+        if (!Array.isArray(sub.wordTimings) || sub.wordTimings.length < 1 || sub.wordTimings.length > 100) {
+          err(at('wordTimings'), 'wordTimings must contain 1–100 word intervals');
+        } else {
+          let previousEnd = 0;
+          for (let j = 0; j < sub.wordTimings.length; j++) {
+            const word = sub.wordTimings[j];
+            if (!isRecord(word) || typeof word.word !== 'string' || word.word.length < 1 || word.word.length > 180 ||
+                !isFiniteNumber(word.startMs) || !isFiniteNumber(word.endMs) ||
+                word.startMs < 0 || word.endMs <= word.startMs ||
+                word.endMs > limits.maxTotalDurationSeconds * 1000 + 150 ||
+                (j && word.startMs < previousEnd - 50)) {
+              err(at('wordTimings[' + j + ']'), 'word timing must have text and ordered finite millisecond bounds');
+              break;
+            }
+            previousEnd = word.endMs;
+          }
+        }
       }
     });
   }

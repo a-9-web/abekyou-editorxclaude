@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useAppStore } from '@/lib/store';
+import { mergeEditorDraft, STUDIO_STORAGE_KEY } from '@/lib/studio/editor-bridge';
 import { VideoEditor, type ExportPayload } from '@/components/VideoEditor';
 import type { Subtitle, VideoResolution } from '@/src/types';
 
@@ -31,7 +32,9 @@ export default function VideoEditPage() {
   // the editor and coming back re-seeded from the stale store array and silently
   // discarded the whole session's work.
   const clips = useAppStore((s) => s.clips);
+  const studioSubtitles = useAppStore((s) => s.studioSubtitles);
   const setClips = useAppStore((s) => s.setClips);
+  const setStudioSubtitles = useAppStore((s) => s.setStudioSubtitles);
   const productData = useAppStore((s) => s.productData);
   const videoResolution = useAppStore((s) => s.videoResolution);
   const videoAspectRatio = useAppStore((s) => s.videoAspectRatio);
@@ -45,7 +48,7 @@ export default function VideoEditPage() {
   const setVideoUrl = useAppStore((s) => s.setVideoUrl);
 
   const [mounted, setMounted] = useState(false);
-  const [subtitles, setSubtitles] = useState<Subtitle[]>([]);
+  const [, setSubtitles] = useState<Subtitle[]>(studioSubtitles);
   const [rendering, setRendering] = useState(false);
   const [renderStatus, setRenderStatus] = useState<RenderStatus>({
     phase: 'idle',
@@ -66,7 +69,7 @@ export default function VideoEditPage() {
 
   useEffect(() => {
     if (mounted && !hadClipsOnMount.current) {
-      router.replace('/');
+      router.replace('/studio');
     }
   }, [mounted, router]);
 
@@ -179,7 +182,47 @@ export default function VideoEditPage() {
   };
 
   const handleSaveDraft = async (subs: Subtitle[]) => {
-    setSubtitles(subs);
+    // The store contains the active subtitle track originally sent by Studio.
+    // An empty editor array may reflect a transient hydration/reset problem.
+    const current = useAppStore.getState();
+    const raw = window.localStorage.getItem(STUDIO_STORAGE_KEY);
+    try {
+      const saved = raw ? JSON.parse(raw) as Record<string, unknown> : null;
+      const priorSubtitles = saved && Array.isArray(saved.subtitleOverrides)
+        ? saved.subtitleOverrides as Subtitle[] : current.studioSubtitles;
+      let allowEmptySubtitles = false;
+      if (subs.length === 0 && priorSubtitles.length > 0) {
+        allowEmptySubtitles = window.confirm(
+          'The editor currently has no subtitles. Delete ALL existing captions from this project? Cancel preserves the previous subtitle track.',
+        );
+      }
+      if (!raw) {
+        // Legacy-editor-only projects have no Studio manifest to update.
+        const safeSubtitles = subs.length > 0 || allowEmptySubtitles ? subs : priorSubtitles;
+        setStudioSubtitles(safeSubtitles);
+        setSubtitles(safeSubtitles);
+        return;
+      }
+      const draft = mergeEditorDraft(saved, current.clips, subs, {
+        bgmUrl: current.bgmUrl,
+        bgmVolume: current.bgmVolume,
+        previousSubtitles: priorSubtitles,
+        allowEmptySubtitles,
+      });
+      if (!draft) throw new Error('Invalid Studio draft format');
+      window.localStorage.setItem(STUDIO_STORAGE_KEY, JSON.stringify(draft));
+      // When the editor clones a clip, the bridge assigns that clone a new
+      // stable Studio ID. Synchronize the live editor clips before another
+      // Save (without exit), or the clone would receive a different ID again.
+      setClips(current.clips.map((clip, index) => ({
+        ...clip, studioSceneId: draft.scenes[index]?.id ?? clip.studioSceneId,
+      })));
+      const preservedSubtitles = draft.subtitleOverrides ?? [];
+      setStudioSubtitles(preservedSubtitles);
+      setSubtitles(preservedSubtitles);
+    } catch (error) {
+      throw new Error('Could not save back to Studio: ' + (error instanceof Error ? error.message : String(error)));
+    }
   };
 
   if (!mounted) {
@@ -278,7 +321,8 @@ export default function VideoEditPage() {
         onSaveDraft={handleSaveDraft}
         isSavingDraft={false}
         videoUrl={videoUrl}
-        initialSubtitles={subtitles}
+        initialSubtitles={studioSubtitles}
+        returnPath="/studio"
       />
     </main>
   );
