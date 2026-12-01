@@ -168,7 +168,8 @@ function readSavedPrompt(): string {
 function buildAiWritingBrief(instructions: string, characters: SavedCharacter[]): string {
   const characterLibrary = characters.length
     ? characters.map((character, index) => [
-      (index + 1) + '. ' + character.name,
+      (index + 1) + '. Saved voice-profile alias: ' + character.name,
+      '   Use in script selector: [VOICE: ' + character.name + ']',
       '   Gemini base voice: ' + character.voice,
       '   TTS model: ' + character.model,
       '   Permanent voice instructions: ' + (character.style || 'No permanent voice instructions saved.'),
@@ -419,12 +420,12 @@ export default function VoiceoverInstructionsPage() {
           <section className="liquid-glass-panel p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-white">2. [VOICE: Profile Name] — select a saved voice profile</h2>
             <p className="mt-2 text-sm leading-6 text-slate-400">A VOICE marker selects the saved voice profile used to perform the current story role. Its name must match a saved profile, ignoring letter case, but it does not rename the story character. For example, if Noah is a young boy and Joe’s saved base voice plus permanent instructions fit him, write [VOICE: Joe] before Noah’s lines. Keep Noah’s name unchanged in all spoken text. If no saved profile is suitable, the AI must recommend a new profile instead of forcing a poor match.</p>
-            <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-black/20 p-3 font-mono text-xs leading-6 text-slate-300">{'[VOICE: Narrator]\nThe station was almost empty.\n\n[VOICE: Voicemail]\nPlease leave your message after the tone.\n\n[VOICE: Narrator]\nHe listened again.'}</pre>
+            <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-black/20 p-3 font-mono text-xs leading-6 text-slate-300">{'[VOICE: Narrator]\nThe station was almost empty.\n\n[VOICE: Joe]\nNoah said, I did not call you.\n\n[VOICE: Narrator]\nHe listened again.'}</pre>
           </section>
 
           <section className="liquid-glass-panel p-4 sm:p-6">
             <h2 className="text-lg font-semibold text-white">3. [STYLE: ...] — temporary delivery direction</h2>
-            <p className="mt-2 text-sm leading-6 text-slate-400">STYLE changes how the active character delivers following speech. It does not select a voice or replace the saved base voice. It persists until another STYLE marker changes it, [STYLE:] clears it, or a new VOICE marker switches characters and resets the temporary override. Keep it specific and audible: emotion, intensity, pace, and texture. Avoid contradictory instructions.</p>
+            <p className="mt-2 text-sm leading-6 text-slate-400">STYLE changes how the active saved voice profile delivers following speech. It does not select another profile or replace the permanent voice instructions. It persists until another STYLE marker changes it, [STYLE:] clears it, or a new VOICE marker selects another profile and resets the temporary override. A STYLE change creates a new delivery turn but does not automatically create a separate Gemini request or chunk. Keep it specific and audible: emotion, intensity, pace, and texture. Avoid contradictory instructions.</p>
             <pre className="mt-3 whitespace-pre-wrap rounded-lg bg-black/20 p-3 font-mono text-xs leading-6 text-slate-300">{'[VOICE: Narrator]\nThe door was still open.\n\n[STYLE: quieter, hesitant, almost whispering]\n*I thought you had left.*\n\n[STYLE: controlled anger, faster pace, clipped phrasing]\nYou said you would come back.\n\n[STYLE:]\nThe hallway fell silent.'}</pre>
           </section>
 
